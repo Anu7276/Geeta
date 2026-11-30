@@ -1,0 +1,63 @@
+/* Fix white flash before intro */
+html.intro-pending, html.intro-pending body {
+  background: var(--bg-dark) !important;
+}
+
+/* Intro Overlay Styles */
+body.intro-active {
+  overflow: hidden !important;
+  cursor: none !important;
+}
+
+body.intro-active * {
+  cursor: none !important;
+}
+
+.intro-overlay {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100vh;
+  background-color: var(--bg-dark);
+  z-index: 9999;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  user-select: none;
+}
+
+.intro-stage {
+  position: relative;
+  overflow: visible;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.intro-stage .intro-svg {
+  width: 100%;
+  height: auto;
+  display: block;
+  overflow: visible;
+}
+
+.intro-flute {
+  position: absolute;
+  pointer-events: none;
+  opacity: 0;
+  will-change: transform;
+  backface-visibility: hidden;
+  height: auto;
+}
+
+.intro-cursor {
+  position: fixed;
+  top: 0;
+  left: 0;
+  pointer-events: none;
+  opacity: 0;
+  z-index: 10001;
+  will-change: transform;
+  transform-origin: 0 0;
+}

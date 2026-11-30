@@ -1,0 +1,527 @@
+/**
+ * Krishna Landing Page - Intro Animation Module
+ * Pure vanilla JS + GSAP 3.15.1
+ * Single deterministic driver with SVG mask-based pen writing + smooth HTML flute slide-in
+ */
+
+import { VIEWBOX, GLYPHS } from "./glyphs.js";
+import { CONFIG } from "./intro.config.js";
+
+// Helper ease for hop jumps between strokes
+function easeInOutQuad(p) {
+  return p < 0.5 ? 2 * p * p : 1 - Math.pow(-2 * p + 2, 2) / 2;
+}
+
+function clamp(val, min, max) {
+  return Math.min(Math.max(val, min), max);
+}
+
+// Preload image with decode() fallback
+function preloadImage(src) {
+  return new Promise((resolve) => {
+    if (!src) return resolve();
+    const img = new Image();
+    img.src = src;
+    if (img.decode) {
+      img.decode().then(resolve).catch((err) => {
+        console.warn("Flute image decode failed, continuing intro:", err);
+        resolve();
+      });
+    } else {
+      img.onload = () => resolve();
+      img.onerror = (err) => {
+        console.warn("Flute image load failed, continuing intro:", err);
+        resolve();
+      };
+    }
+  });
+}
+
+/**
+ * Plays the intro animation.
+ * @param {HTMLElement} rootEl - DOM element to mount the intro overlay into (defaults to document.body).
+ * @param {Object} options - Configuration options.
+ * @param {Function} [options.onComplete] - Callback fired when intro completes or exits.
+ * @returns {Promise<void>} Resolves when the intro has fully exited.
+ */
+export function playIntro(rootEl = document.body, { onComplete } = {}) {
+  return new Promise((resolve) => {
+    // Check skip conditions
+    const urlParams = new URLSearchParams(window.location.search);
+    const hasSkipIntro = urlParams.has("skipIntro");
+    const prefersReducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const gsap = window.gsap;
+
+    if (hasSkipIntro || prefersReducedMotion || !gsap) {
+      if (!gsap && !hasSkipIntro && !prefersReducedMotion) {
+        console.warn("GSAP library not found. Skipping intro animation.");
+      }
+      document.documentElement.classList.remove("intro-pending");
+      if (typeof onComplete === "function") {
+        onComplete();
+      }
+      resolve();
+      return;
+    }
+
+    // Preload flute.png before the intro starts
+    preloadImage(CONFIG.fluteSrc).then(() => {
+      startIntroAnimation();
+    });
+
+    function startIntroAnimation() {
+      // 5.1 Setup: Lock body scroll and hide real cursor
+      document.body.classList.add("intro-active");
+
+      // Create full-screen fixed overlay
+      const overlay = document.createElement("div");
+      overlay.className = "intro-overlay";
+
+      // 3.1 Intro stage: wraps SVG and HTML flute for hardware-accelerated transforms
+      const stage = document.createElement("div");
+      stage.className = "intro-stage";
+      stage.style.position = "relative";
+      stage.style.width = CONFIG.textWidth;
+      stage.style.overflow = "visible";
+
+      // Create SVG element filling the stage
+      const svgNS = "http://www.w3.org/2000/svg";
+      const svg = document.createElementNS(svgNS, "svg");
+      svg.setAttribute("viewBox", `${VIEWBOX.x} ${VIEWBOX.y} ${VIEWBOX.w} ${VIEWBOX.h}`);
+      svg.setAttribute("class", "intro-svg");
+      svg.setAttribute("role", "img");
+      svg.setAttribute("aria-label", "श्री कृष्णाय नमः");
+      svg.setAttribute("lang", "hi");
+      svg.style.width = "100%";
+      svg.style.height = "auto";
+      svg.style.overflow = "visible";
+      svg.style.display = "block";
+
+      const defs = document.createElementNS(svgNS, "defs");
+      svg.appendChild(defs);
+
+      const glyphsGroup = document.createElementNS(svgNS, "g");
+      glyphsGroup.setAttribute("class", "intro-glyphs-group");
+      svg.appendChild(glyphsGroup);
+
+      // 3.2 HTML flute <img> element as child of stage (outside SVG to avoid repainting SVG masks)
+      const fluteImg = document.createElement("img");
+      fluteImg.className = "intro-flute";
+      fluteImg.src = CONFIG.fluteSrc;
+      fluteImg.alt = "";
+      fluteImg.style.position = "absolute";
+      fluteImg.style.pointerEvents = "none";
+      fluteImg.style.opacity = "0";
+      fluteImg.style.willChange = "transform";
+      fluteImg.style.backfaceVisibility = "hidden";
+
+      // Position relative to viewBox percentages so it scales with the text
+      const leftPercent = ((CONFIG.fluteBox.x - VIEWBOX.x) / VIEWBOX.w) * 100;
+      const topPercent = ((CONFIG.fluteBox.y - VIEWBOX.y) / VIEWBOX.h) * 100;
+      const widthPercent = (CONFIG.fluteBox.w / VIEWBOX.w) * 100;
+
+      fluteImg.style.left = `${leftPercent}%`;
+      fluteImg.style.top = `${topPercent}%`;
+      fluteImg.style.width = `${widthPercent}%`;
+      fluteImg.style.height = "auto";
+
+      stage.appendChild(svg);
+      stage.appendChild(fluteImg);
+
+      // Cursor element: tip hotspot is at (8.2, 4.9) within 28x28 viewBox
+      const tipOffsetX = (8.2 / 28) * CONFIG.cursorSizePx;
+      const tipOffsetY = (4.9 / 28) * CONFIG.cursorSizePx;
+
+      const cursor = document.createElement("img");
+      cursor.src = "assets/cursor.svg";
+      cursor.className = "intro-cursor";
+      cursor.alt = "";
+      cursor.style.position = "fixed";
+      cursor.style.top = "0";
+      cursor.style.left = "0";
+      cursor.style.pointerEvents = "none";
+      cursor.style.opacity = "0";
+      cursor.style.width = `${CONFIG.cursorSizePx}px`;
+      cursor.style.height = `${CONFIG.cursorSizePx}px`;
+      cursor.style.willChange = "transform";
+      cursor.style.transformOrigin = "0 0";
+
+      overlay.appendChild(stage);
+      overlay.appendChild(cursor);
+      rootEl.appendChild(overlay);
+
+      // Helper to compute off-screen startPx for the flute (slides in from left to right)
+      function getFluteStartPx() {
+        const stageRect = stage.getBoundingClientRect();
+        const scale = (stageRect.width > 0 ? stageRect.width : 1000) / VIEWBOX.w;
+        const fluteLeftOnScreen = stageRect.left + ((CONFIG.fluteBox.x - VIEWBOX.x) * scale);
+        const fluteWidthOnScreen = CONFIG.fluteBox.w * scale;
+        return -(fluteLeftOnScreen + fluteWidthOnScreen + 40);
+      }
+
+      // Build DOM for each glyph: mask with stroke paths, and one visible solid path
+      const glyphFillPaths = [];
+      const strokeElements = [];
+
+      GLYPHS.forEach((glyph, gi) => {
+        const maskId = `m${gi}`;
+        const mask = document.createElementNS(svgNS, "mask");
+        mask.setAttribute("id", maskId);
+        mask.setAttribute("maskUnits", "userSpaceOnUse");
+        mask.setAttribute("x", `${VIEWBOX.x}`);
+        mask.setAttribute("y", `${VIEWBOX.y}`);
+        mask.setAttribute("width", `${VIEWBOX.w}`);
+        mask.setAttribute("height", `${VIEWBOX.h}`);
+
+        const glyphStrokes = [];
+
+        glyph.strokes.forEach((stroke) => {
+          const strokePath = document.createElementNS(svgNS, "path");
+          strokePath.setAttribute("d", stroke.d);
+          strokePath.setAttribute("fill", "none");
+          strokePath.setAttribute("stroke", "#ffffff");
+          strokePath.setAttribute("stroke-width", stroke.w.toString());
+          strokePath.setAttribute("stroke-linecap", "round");
+          strokePath.setAttribute("stroke-linejoin", "round");
+          mask.appendChild(strokePath);
+          glyphStrokes.push(strokePath);
+        });
+
+        defs.appendChild(mask);
+        strokeElements.push(glyphStrokes);
+
+        // Visible solid glyph path
+        const glyphPath = document.createElementNS(svgNS, "path");
+        glyphPath.setAttribute("d", glyph.d);
+        glyphPath.setAttribute("fill", "var(--ink-light)");
+        glyphPath.setAttribute("stroke", "none");
+        glyphPath.setAttribute("mask", `url(#${maskId})`);
+        glyphsGroup.appendChild(glyphPath);
+        glyphFillPaths.push(glyphPath);
+      });
+
+      // Flatten all strokes into ordered segments
+      const segments = [];
+      let prevEnd = null;
+
+      GLYPHS.forEach((glyph, gi) => {
+        glyph.strokes.forEach((stroke, si) => {
+          const pathEl = strokeElements[gi][si];
+          const L = pathEl.getTotalLength();
+          const start = pathEl.getPointAtLength(0);
+          const end = pathEl.getPointAtLength(L);
+
+          // Set initial mask stroke-dasharray & dashoffset (fully hidden)
+          pathEl.setAttribute("stroke-dasharray", `${L} ${L}`);
+          pathEl.setAttribute("stroke-dashoffset", `${L}`);
+          pathEl.style.strokeDashoffset = `${L}px`;
+
+          const drawDur = L / CONFIG.speedUnitsPerSec;
+
+          let hopDur = 0;
+          if (prevEnd) {
+            const dist = Math.hypot(start.x - prevEnd.x, start.y - prevEnd.y);
+            hopDur = clamp(dist / CONFIG.hopSpeed, CONFIG.hopMinSec, CONFIG.hopMaxSec);
+          }
+
+          segments.push({
+            gi,
+            si,
+            path: pathEl,
+            L,
+            start: { x: start.x, y: start.y },
+            end: { x: end.x, y: end.y },
+            prevEnd: prevEnd ? { x: prevEnd.x, y: prevEnd.y } : null,
+            drawDur,
+            hopDur,
+            hopStart: 0,
+            hopEnd: 0,
+            drawStart: 0,
+            drawEnd: 0,
+          });
+
+          prevEnd = { x: end.x, y: end.y };
+        });
+      });
+
+      // Schedule start/end times
+      let currentTime = CONFIG.startDelaySec;
+      for (let i = 0; i < segments.length; i++) {
+        const seg = segments[i];
+        if (i > 0) {
+          seg.hopStart = currentTime;
+          seg.hopEnd = currentTime + seg.hopDur;
+          currentTime = seg.hopEnd;
+        } else {
+          seg.hopStart = currentTime;
+          seg.hopEnd = currentTime;
+        }
+        seg.drawStart = currentTime;
+        seg.drawEnd = currentTime + seg.drawDur;
+        currentTime = seg.drawEnd;
+      }
+
+      const T = currentTime;
+
+      // Helper for coordinate mapping
+      const svgPoint = svg.createSVGPoint();
+
+      // Deterministic render function of state.t
+      const state = { t: 0 };
+
+      function render() {
+        const t = state.t;
+
+        // 1. Update every stroke's mask path offset
+        for (let i = 0; i < segments.length; i++) {
+          const seg = segments[i];
+          const progress = clamp((t - seg.drawStart) / seg.drawDur, 0, 1);
+          const offset = seg.L * (1 - progress);
+          seg.path.style.strokeDashoffset = `${offset}px`;
+          seg.path.setAttribute("stroke-dashoffset", offset.toString());
+        }
+
+        // 2. Cursor opacity: 0 to 1 over cursorFadeInSec during startDelaySec, then 1
+        if (t < CONFIG.cursorFadeInSec) {
+          cursor.style.opacity = clamp(t / CONFIG.cursorFadeInSec, 0, 1).toString();
+        } else {
+          cursor.style.opacity = "1";
+        }
+
+        // 3. Cursor position
+        let penX, penY;
+
+        if (t <= segments[0].drawStart) {
+          // Before writing starts: sit at first stroke's start point
+          penX = segments[0].start.x;
+          penY = segments[0].start.y;
+        } else if (t >= T) {
+          // After writing ends: stay at last stroke's end point
+          const lastSeg = segments[segments.length - 1];
+          penX = lastSeg.end.x;
+          penY = lastSeg.end.y;
+        } else {
+          // Find active segment
+          for (let i = 0; i < segments.length; i++) {
+            const seg = segments[i];
+            if (i > 0 && t >= seg.hopStart && t < seg.hopEnd) {
+              // In a hop between strokes
+              const hopProgress = clamp((t - seg.hopStart) / seg.hopDur, 0, 1);
+              const eased = easeInOutQuad(hopProgress);
+              penX = seg.prevEnd.x + (seg.start.x - seg.prevEnd.x) * eased;
+              penY = seg.prevEnd.y + (seg.start.y - seg.prevEnd.y) * eased;
+              break;
+            } else if (t >= seg.drawStart && t <= seg.drawEnd) {
+              // Actively drawing a stroke
+              const drawProgress = clamp((t - seg.drawStart) / seg.drawDur, 0, 1);
+              const pt = seg.path.getPointAtLength(drawProgress * seg.L);
+              penX = pt.x;
+              penY = pt.y;
+              break;
+            }
+          }
+        }
+
+        if (penX !== undefined && penY !== undefined) {
+          svgPoint.x = penX;
+          svgPoint.y = penY;
+          const ctm = svg.getScreenCTM();
+          if (ctm) {
+            const screenPt = svgPoint.matrixTransform(ctm);
+            cursor.style.transform = `translate3d(${screenPt.x - tipOffsetX}px, ${screenPt.y - tipOffsetY}px, 0)`;
+          } else {
+            const r = svg.getBoundingClientRect();
+            const scale = (r.width > 0 ? r.width : 1000) / VIEWBOX.w;
+            const screenX = r.left + (penX - VIEWBOX.x) * scale;
+            const screenY = r.top + (penY - VIEWBOX.y) * scale;
+            cursor.style.transform = `translate3d(${screenX - tipOffsetX}px, ${screenY - tipOffsetY}px, 0)`;
+          }
+        }
+      }
+
+      // Render initial frame at t = 0
+      render();
+
+      let isWritingDone = false;
+      let isCleanedUp = false;
+      let exitTimeline = null;
+
+      function finish() {
+        if (isCleanedUp) return;
+        isCleanedUp = true;
+
+        if (writingTween) writingTween.kill();
+        if (exitTimeline) exitTimeline.kill();
+
+        window.removeEventListener("keydown", onKeyDown);
+        overlay.removeEventListener("click", onOverlayClick);
+
+        if (overlay.parentNode) {
+          overlay.parentNode.removeChild(overlay);
+        }
+        document.body.classList.remove("intro-active");
+        document.documentElement.classList.remove("intro-pending");
+
+        if (typeof onComplete === "function") {
+          onComplete();
+        }
+        resolve();
+      }
+
+      function onWritingEnd() {
+        if (isWritingDone) return exitTimeline;
+        isWritingDone = true;
+
+        // Remove mask attribute from every glyph path so full solid outline shows
+        glyphFillPaths.forEach((path) => {
+          path.removeAttribute("mask");
+        });
+
+        const startPx = getFluteStartPx();
+
+        // Exit timeline
+        exitTimeline = gsap.timeline({
+          onComplete: finish,
+        });
+
+        // Fade cursor out over cursorFadeOutSec starting at 0
+        exitTimeline.to(
+          cursor,
+          {
+            opacity: 0,
+            duration: CONFIG.cursorFadeOutSec,
+            ease: "power1.out",
+          },
+          0
+        );
+
+        // Flute starts at moment writing ends plus fluteDelaySec
+        const fluteStartTime = CONFIG.fluteDelaySec;
+
+        // 3.3 GSAP transform-only animation with force3D: true (horizontal straight line from left to right)
+        exitTimeline.fromTo(
+          fluteImg,
+          {
+            x: startPx,
+            opacity: 1,
+          },
+          {
+            x: 0,
+            duration: CONFIG.fluteSlideSec,
+            ease: CONFIG.fluteEase,
+            force3D: true,
+          },
+          fluteStartTime
+        );
+
+        // Flute lands at:
+        const fluteLandedTime = fluteStartTime + CONFIG.fluteSlideSec;
+
+        // holdSec now counts from when the flute has landed
+        const exitStartTime = fluteLandedTime + CONFIG.holdSec;
+        exitTimeline.addLabel("exit", exitStartTime);
+
+        // TODO(zoom): the zoom-forward transition will be inserted here later. Do not implement.
+
+        // Exit phase:
+        // Overlay background tweens to #f3f3f3 over exitSec
+        exitTimeline.to(
+          overlay,
+          {
+            backgroundColor: "#f3f3f3",
+            duration: CONFIG.exitSec,
+            ease: "power2.inOut",
+          },
+          "exit"
+        );
+
+        // Fade flute opacity to 0 during the first half of exitSec
+        exitTimeline.to(
+          fluteImg,
+          {
+            opacity: 0,
+            duration: CONFIG.exitSec * 0.5,
+            ease: "power1.out",
+          },
+          "exit"
+        );
+
+        // Big text goes dark then fades out
+        exitTimeline.to(
+          glyphFillPaths,
+          {
+            fill: "#212121",
+            duration: CONFIG.exitSec * 0.45,
+            ease: "power1.inOut",
+          },
+          "exit"
+        );
+
+        exitTimeline.to(
+          glyphFillPaths,
+          {
+            fillOpacity: 0,
+            duration: CONFIG.exitSec * 0.55,
+            ease: "power1.out",
+          },
+          `exit+=${CONFIG.exitSec * 0.45}`
+        );
+
+        return exitTimeline;
+      }
+
+      // 5.3 One single deterministic GSAP tween for pen writing
+      const writingTween = gsap.to(state, {
+        t: T,
+        duration: T,
+        ease: "none",
+        onUpdate: render,
+        onComplete: () => {
+          onWritingEnd();
+        },
+      });
+
+      // Esc or click skip handler
+      function handleSkip() {
+        if (!isWritingDone) {
+          writingTween.kill();
+          state.t = T;
+          render();
+          const tl = onWritingEnd();
+          if (tl) {
+            // Jump flute straight to final position (x=0, opacity 1)
+            gsap.set(fluteImg, { x: 0, opacity: 1 });
+            tl.seek("exit");
+            tl.play();
+          }
+        } else if (!isCleanedUp) {
+          if (exitTimeline) {
+            if (exitTimeline.time() < exitTimeline.labels.exit) {
+              gsap.set(fluteImg, { x: 0, opacity: 1 });
+              exitTimeline.seek("exit");
+              exitTimeline.play();
+            } else {
+              exitTimeline.progress(1);
+              finish();
+            }
+          } else {
+            finish();
+          }
+        }
+      }
+
+      function onOverlayClick() {
+        handleSkip();
+      }
+
+      function onKeyDown(e) {
+        if (e.key === "Escape") {
+          handleSkip();
+        }
+      }
+
+      overlay.addEventListener("click", onOverlayClick);
+      window.addEventListener("keydown", onKeyDown);
+    }
+  });
+}
