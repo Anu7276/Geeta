@@ -39,6 +39,38 @@ const STORAGE_KEYS = {
 } as const;
 
 const MAX_MESSAGES = 20;
+const MAX_CONTEXT_MESSAGES = 10;
+
+function renderMessageContent(content: string) {
+  const blocks = content.split(/\n{2,}/);
+  return (
+    <div className="space-y-2.5 leading-relaxed">
+      {blocks.map((block, bIdx) => {
+        const lines = block.split("\n").filter((l) => l.trim().length > 0);
+        const isNumberedList =
+          lines.length > 0 && lines.every((l) => /^\s*\d+[.)]\s+/.test(l));
+
+        if (isNumberedList) {
+          return (
+            <ol key={bIdx} className="space-y-1.5 pl-1">
+              {lines.map((line, lIdx) => (
+                <li key={lIdx} className="whitespace-pre-wrap break-words">
+                  {line.trim()}
+                </li>
+              ))}
+            </ol>
+          );
+        }
+
+        return (
+          <p key={bIdx} className="whitespace-pre-wrap break-words">
+            {block}
+          </p>
+        );
+      })}
+    </div>
+  );
+}
 
 const QUICK_CHIPS: Record<Language, readonly string[]> = {
   en: [
@@ -330,7 +362,7 @@ export default function ChatInterface() {
       };
 
       const historyForApi = [...messages, userMsg]
-        .slice(-MAX_MESSAGES)
+        .slice(-MAX_CONTEXT_MESSAGES)
         .map(({ role, content }) => ({ role, content }));
 
       setMessages((prev) =>
@@ -665,7 +697,7 @@ export default function ChatInterface() {
       {/* Scrollable Chat Area */}
       <main
         ref={chatContainerRef}
-        className="relative z-10 mx-auto flex w-full max-w-3xl flex-1 flex-col overflow-y-auto px-4 py-3 sm:px-6"
+        className="chat-scroll relative z-10 mx-auto flex w-full max-w-3xl flex-1 flex-col overflow-y-auto px-4 py-3 sm:px-6"
       >
         {messages.length === 0 ? (
           <div className="my-auto flex flex-col items-center justify-center py-6 text-center">
@@ -703,7 +735,7 @@ export default function ChatInterface() {
                         <span className="h-2 w-2 animate-bounce rounded-full bg-[#FF9933]" />
                       </div>
                     ) : (
-                      <p className="whitespace-pre-wrap break-words">{msg.content}</p>
+                      renderMessageContent(msg.content)
                     )}
 
                     {!isUser && msg.content.length > 0 && (

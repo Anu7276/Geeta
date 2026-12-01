@@ -155,16 +155,20 @@ async function streamFromGroq(
     timeout: GROQ_FIRST_TOKEN_TIMEOUT_MS,
   });
 
+  const recentMessages = messages.slice(-10);
   const completion = await client.chat.completions.create(
     {
       model,
       messages: [
         { role: "system", content: systemPrompt },
-        ...messages.map((m) => ({
+        ...recentMessages.map((m) => ({
           role: m.role,
           content: m.content,
         })),
       ],
+      max_tokens: 600,
+      temperature: 0.7,
+      ...(model.includes("gpt-oss") ? { reasoning_effort: "low" as const } : {}),
       stream: true,
     },
     { signal }
@@ -203,7 +207,7 @@ async function streamFromGemini(
     apiVersion: "v1beta",
   });
 
-  const contents = messages.map((m) => ({
+  const contents = messages.slice(-10).map((m) => ({
     role: m.role === "assistant" ? "model" : "user",
     parts: [{ text: m.content }],
   }));
@@ -213,6 +217,9 @@ async function streamFromGemini(
     contents,
     config: {
       systemInstruction: systemPrompt,
+      maxOutputTokens: 600,
+      temperature: 0.7,
+      ...(model.includes("2.5") ? { thinkingConfig: { thinkingBudget: 0 } } : {}),
       abortSignal: signal,
     },
   });

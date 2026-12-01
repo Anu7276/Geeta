@@ -20,7 +20,11 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en" className="h-full antialiased dark">
+    <html
+      lang="en"
+      className="h-full w-full overflow-x-hidden bg-[#070B1A] antialiased dark"
+      style={{ colorScheme: "dark" }}
+    >
       <head>
         <link rel="preconnect" href="https://fonts.googleapis.com" />
         <link
@@ -34,7 +38,7 @@ export default function RootLayout({
           href="https://fonts.googleapis.com/css2?family=Noto+Sans+Devanagari:wght@400;500;600&family=Playfair+Display:ital,wght@0,500;0,600;0,700;1,400&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
         />
       </head>
-      <body className="min-h-full flex flex-col bg-[#070B1A] text-[#F8F5EE]">
+      <body className="min-h-full w-full overflow-x-hidden flex flex-col bg-[#070B1A] text-[#F8F5EE]">
         {children}
       </body>
     </html>

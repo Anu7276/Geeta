@@ -16,14 +16,51 @@
   --font-sans: "Plus Jakarta Sans", "Noto Sans Devanagari", system-ui, -apple-system, sans-serif;
 }
 
-html,
+html {
+  color-scheme: dark;
+  background-color: #070b1a;
+  width: 100%;
+  max-width: 100%;
+  overflow-x: hidden;
+}
+
 body {
   background-color: #070b1a;
   color: #f8f5ee;
   font-family: var(--font-sans);
+  width: 100%;
+  max-width: 100%;
   overflow-x: hidden;
 }
 
 .font-serif-heading {
   font-family: var(--font-serif);
+}
+
+/* Custom dark theme scrollbar */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(212, 175, 55, 0.35) #070b1a;
+}
+
+.chat-scroll::-webkit-scrollbar,
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+.chat-scroll::-webkit-scrollbar-track,
+::-webkit-scrollbar-track {
+  background: #070b1a;
+}
+
+.chat-scroll::-webkit-scrollbar-thumb,
+::-webkit-scrollbar-thumb {
+  background-color: rgba(212, 175, 55, 0.35);
+  border-radius: 9999px;
+}
+
+.chat-scroll::-webkit-scrollbar-thumb:hover,
+::-webkit-scrollbar-thumb:hover {
+  background-color: rgba(212, 175, 55, 0.6);
 }
