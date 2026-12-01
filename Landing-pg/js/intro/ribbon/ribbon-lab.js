@@ -38,7 +38,7 @@ stage.appendChild(fluteImg);
 
 // 3. Create 3D Ribbon
 const ribbon = createRibbon({ stage });
-ribbon.setProgress(1);
+ribbon.setState({ head: 1, settle: 1, glint: 1 });
 
 // Display raw texture tile in the debug strip
 const texWrap = document.getElementById("lab-tex-wrap");
@@ -50,19 +50,63 @@ if (ribbon._textureReady) {
   });
 }
 
-// 4. Wire UI controls
-const ctrlProgress = document.getElementById("ctrl-progress");
-const valProgress = document.getElementById("val-progress");
-const btnPlay = document.getElementById("btn-play");
-const ctrlRef = document.getElementById("ctrl-ref");
-const valRef = document.getElementById("val-ref");
-const refImg = document.getElementById("lab-ref-img");
-const ctrlIdle = document.getElementById("ctrl-idle");
-const ctrlGlow = document.getElementById("ctrl-glow");
-const ctrlSeam = document.getElementById("ctrl-seam");
-const fpsEl = document.getElementById("lab-fps");
+// 4. Channel controls
+const channels = ["head", "settle", "glint"];
+const channelEls = {};
+const R = { head: 1, settle: 1, glint: 1 };
+let playTl = null;
 
+for (const ch of channels) {
+  const input = document.getElementById(`ctrl-${ch}`);
+  const val = document.getElementById(`val-${ch}`);
+  channelEls[ch] = { input, val };
+
+  input.addEventListener("input", () => {
+    if (playTl) {
+      playTl.kill();
+      playTl = null;
+    }
+    R[ch] = parseFloat(input.value);
+    val.textContent = R[ch].toFixed(2);
+    ribbon.setState({ [ch]: R[ch] });
+  });
+}
+
+function syncChannelUI() {
+  for (const ch of channels) {
+    channelEls[ch].input.value = String(R[ch]);
+    channelEls[ch].val.textContent = R[ch].toFixed(2);
+  }
+}
+
+document.getElementById("btn-play").addEventListener("click", () => {
+  if (playTl) playTl.kill();
+  R.head = 0;
+  R.settle = 0;
+  R.glint = 0;
+  syncChannelUI();
+  ribbon.setState(R);
+
+  const push = () => {
+    syncChannelUI();
+    ribbon.setState(R);
+  };
+
+  playTl = window.gsap.timeline({
+    onComplete() {
+      playTl = null;
+    },
+  });
+
+  playTl
+    .to(R, { head: 1, duration: 2.4, ease: "power2.inOut", onUpdate: push }, 0)
+    .to(R, { settle: 1, duration: 1.8, ease: "expo.out", onUpdate: push }, 1.0)
+    .to(R, { glint: 1, duration: 1.0, ease: "power1.inOut", onUpdate: push }, 2.1);
+});
+
+// 5. Geometry & marquee sliders
 const PARAM_SLIDERS = [
+  { id: "ctrl-marquee-speed", valId: "val-marquee-speed", key: "marqueeSpeed", decimals: 0 },
   { id: "ctrl-loops", valId: "val-loops", key: "loops", decimals: 2 },
   { id: "ctrl-pitch", valId: "val-pitch", key: "pitch", decimals: 0 },
   { id: "ctrl-ry", valId: "val-ry", key: "ry", decimals: 0 },
@@ -70,15 +114,16 @@ const PARAM_SLIDERS = [
   { id: "ctrl-tilt", valId: "val-tilt", key: "tiltDeg", decimals: 0 },
   { id: "ctrl-roll", valId: "val-roll", key: "rollDeg", decimals: 0 },
   { id: "ctrl-yaw", valId: "val-yaw", key: "yawDeg", decimals: 0 },
-  { id: "ctrl-width", valId: "val-width", key: "width", decimals: 0 },
+  { id: "ctrl-width", valId: "val-width", key: "widthDesign", decimals: 0 },
 ];
 
+const layoutInit = ribbon.getLayout() || {};
 for (const s of PARAM_SLIDERS) {
   const input = document.getElementById(s.id);
   const label = document.getElementById(s.valId);
-  const initial = RIBBON_CONFIG[s.key];
+  const initial = layoutInit[s.key] ?? RIBBON_CONFIG[s.key] ?? 0;
   input.value = String(initial);
-  label.textContent = initial.toFixed(s.decimals);
+  label.textContent = Number(initial).toFixed(s.decimals);
 
   input.addEventListener("input", () => {
     const num = parseFloat(input.value);
@@ -87,46 +132,28 @@ for (const s of PARAM_SLIDERS) {
   });
 }
 
+// 6. Toggles & reference overlay
+const ctrlRef = document.getElementById("ctrl-ref");
+const valRef = document.getElementById("val-ref");
+const refImg = document.getElementById("lab-ref-img");
+const ctrlMarquee = document.getElementById("ctrl-marquee");
+const ctrlIdle = document.getElementById("ctrl-idle");
+const ctrlGlow = document.getElementById("ctrl-glow");
+const ctrlSeam = document.getElementById("ctrl-seam");
+const fpsEl = document.getElementById("lab-fps");
+const metricsEl = document.getElementById("lab-metrics");
+
+ctrlMarquee.checked = RIBBON_CONFIG.marqueeEnabled;
 ctrlGlow.checked = RIBBON_CONFIG.glowEnabled;
-
-let entranceTween = null;
-
-ctrlProgress.addEventListener("input", () => {
-  if (entranceTween) {
-    entranceTween.kill();
-    entranceTween = null;
-  }
-  const p = parseFloat(ctrlProgress.value);
-  valProgress.textContent = p.toFixed(2);
-  ribbon.setProgress(p);
-});
-
-btnPlay.addEventListener("click", () => {
-  if (entranceTween) entranceTween.kill();
-  const state = { p: 0 };
-  ribbon.setProgress(0);
-  ctrlProgress.value = "0";
-  valProgress.textContent = "0.00";
-
-  entranceTween = window.gsap.to(state, {
-    p: 1,
-    duration: 3.2,
-    ease: "power2.inOut",
-    onUpdate() {
-      ctrlProgress.value = String(state.p);
-      valProgress.textContent = state.p.toFixed(2);
-      ribbon.setProgress(state.p);
-    },
-    onComplete() {
-      entranceTween = null;
-    },
-  });
-});
 
 ctrlRef.addEventListener("input", () => {
   const op = parseFloat(ctrlRef.value);
   valRef.textContent = op.toFixed(2);
   refImg.style.opacity = String(op);
+});
+
+ctrlMarquee.addEventListener("change", () => {
+  ribbon._updateParams({ marqueeEnabled: ctrlMarquee.checked });
 });
 
 ctrlIdle.addEventListener("change", () => {
@@ -141,17 +168,55 @@ ctrlSeam.addEventListener("change", () => {
   ribbon._setSeamDebug(ctrlSeam.checked);
 });
 
-// 5. Lightweight FPS readout
-let frames = 0;
-let lastFpsTime = performance.now();
-function measureFps(now) {
-  frames++;
-  if (now - lastFpsTime >= 500) {
-    const fps = Math.round((frames * 1000) / (now - lastFpsTime));
-    fpsEl.textContent = `${fps} fps`;
-    frames = 0;
-    lastFpsTime = now;
+// 7. ?debug=1 safe-area + measured bbox overlay + metrics readout
+const isDebug = new URLSearchParams(window.location.search).has("debug");
+const debugCanvas = document.getElementById("lab-debug-canvas");
+const debugCtx = isDebug && debugCanvas ? debugCanvas.getContext("2d") : null;
+
+function drawDebugOverlay(info) {
+  if (!debugCtx || !info || !info.measuredBbox) return;
+  const w = info.viewportW;
+  const h = info.viewportH;
+  if (debugCanvas.width !== w || debugCanvas.height !== h) {
+    debugCanvas.width = w;
+    debugCanvas.height = h;
   }
-  requestAnimationFrame(measureFps);
+  debugCtx.clearRect(0, 0, w, h);
+
+  // Safe area [5%, 95%]
+  const safeTop = h * RIBBON_CONFIG.safeTopFrac;
+  const safeBot = h * (1 - RIBBON_CONFIG.safeBotFrac);
+  debugCtx.save();
+  debugCtx.strokeStyle = "rgba(74, 222, 128, 0.75)";
+  debugCtx.lineWidth = 1.5;
+  debugCtx.setLineDash([6, 4]);
+  debugCtx.strokeRect(4, safeTop, w - 8, safeBot - safeTop);
+
+  // Measured coil bbox
+  const b = info.measuredBbox;
+  debugCtx.strokeStyle = "rgba(56, 189, 248, 0.9)";
+  debugCtx.lineWidth = 2;
+  debugCtx.setLineDash([]);
+  debugCtx.strokeRect(b.minX, b.minY, b.maxX - b.minX, b.maxY - b.minY);
+  debugCtx.restore();
 }
-requestAnimationFrame(measureFps);
+
+function updateReadout() {
+  const info = ribbon.getLayout();
+  if (info) {
+    fpsEl.textContent = `${info.fps || 0} fps`;
+    const b = info.measuredBbox;
+    const marginLine = b
+      ? `margins T:${b.topMarginPx.toFixed(0)}px (${b.topMarginPct.toFixed(1)}%) B:${b.bottomMarginPx.toFixed(0)}px (${b.bottomMarginPct.toFixed(1)}%)`
+      : "";
+    metricsEl.textContent =
+      `viewport: ${Math.round(info.viewportW)}x${Math.round(info.viewportH)}  s: ${info.s.toFixed(3)}\n` +
+      `reachX: ${info.reachX.toFixed(0)}  pitch: ${info.pitch.toFixed(0)}  loops: ${info.loops}\n` +
+      `width: ${info.widthPx.toFixed(1)}px  DPR: ${info.dpr.toFixed(2)}  tier: ${info.tier}\n` +
+      `fps: ${info.fps || 0}  frame: ${info.frameMs.toFixed(2)} ms` +
+      (marginLine ? `\n${marginLine}` : "");
+    if (isDebug) drawDebugOverlay(info);
+  }
+  requestAnimationFrame(updateReadout);
+}
+requestAnimationFrame(updateReadout);

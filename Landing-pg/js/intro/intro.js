@@ -457,18 +457,21 @@ export function playIntro(rootEl = document.body, { onComplete } = {}) {
         let ribbonEnd = fluteLandedTime;
         if (ribbon) {
           const ribbonStart = Math.max(0, fluteLandedTime + CONFIG.ribbonStartOffsetSec);
-          ribbonEnd = ribbonStart + CONFIG.ribbonFormSec;
-          const ribbonState = { p: 0 };
-          exitTimeline.to(
-            ribbonState,
-            {
-              p: 1,
-              duration: CONFIG.ribbonFormSec,
-              ease: CONFIG.ribbonEase,
-              onUpdate: () => ribbon.setProgress(ribbonState.p),
-            },
-            ribbonStart
-          );
+          const R = { head: 0, settle: 0, glint: 0 };
+          const push = () => ribbon.setState(R);
+
+          const headEnd = ribbonStart + CONFIG.ribbonHeadSec;
+          const settleStart = ribbonStart + CONFIG.ribbonSettleDelaySec;
+          const settleEnd = settleStart + CONFIG.ribbonSettleSec;
+          const glintStart = ribbonStart + CONFIG.ribbonGlintAtSec;
+          const glintEnd = glintStart + CONFIG.ribbonGlintSec;
+          ribbonEnd = Math.max(headEnd, settleEnd, glintEnd);
+
+          exitTimeline
+            .to(R, { head: 1, duration: CONFIG.ribbonHeadSec, ease: CONFIG.ribbonHeadEase, onUpdate: push }, ribbonStart)
+            .to(R, { settle: 1, duration: CONFIG.ribbonSettleSec, ease: CONFIG.ribbonSettleEase, onUpdate: push }, settleStart)
+            .to(R, { glint: 1, duration: CONFIG.ribbonGlintSec, ease: "power1.inOut", onUpdate: push }, glintStart);
+
           exitTimeline.call(() => ribbon.setIdle(true), null, ribbonEnd);
         }
 
@@ -562,7 +565,7 @@ export function playIntro(rootEl = document.body, { onComplete } = {}) {
             // Jump flute straight to final position (x=0, opacity 1)
             gsap.set(fluteImg, { x: 0, opacity: 1 });
             if (ribbon) {
-              ribbon.setProgress(1);
+              ribbon.setState({ head: 1, settle: 1, glint: 1 });
               ribbon.setIdle(true);
             }
             tl.seek("exit");
@@ -573,7 +576,7 @@ export function playIntro(rootEl = document.body, { onComplete } = {}) {
             if (exitTimeline.time() < exitTimeline.labels.exit) {
               gsap.set(fluteImg, { x: 0, opacity: 1 });
               if (ribbon) {
-                ribbon.setProgress(1);
+                ribbon.setState({ head: 1, settle: 1, glint: 1 });
                 ribbon.setIdle(true);
               }
               exitTimeline.seek("exit");
