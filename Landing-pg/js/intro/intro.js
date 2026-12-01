@@ -64,12 +64,26 @@ export function playIntro(rootEl = document.body, { onComplete } = {}) {
       return;
     }
 
-    // Preload flute.png before the intro starts
-    preloadImage(CONFIG.fluteSrc).then(() => {
-      startIntroAnimation();
+    // Preload flute.png, optional 3D ribbon module, and Amita font (capped at 1500ms) in parallel
+    const shouldLoadRibbon = Boolean(CONFIG.ribbonEnabled && !navigator.connection?.saveData);
+    const loadRibbon = shouldLoadRibbon
+      ? import("./ribbon/ribbon.js").catch((err) => {
+          console.warn("3D ribbon module failed to load, continuing without ribbon:", err);
+          return null;
+        })
+      : Promise.resolve(null);
+    const loadRibbonFont = shouldLoadRibbon && document.fonts?.load
+      ? Promise.race([
+          document.fonts.load('700 92px "Amita"', "ॐ नमो भगवते वासुदेवाय ॥").catch(() => null),
+          new Promise((r) => setTimeout(r, 1500)),
+        ])
+      : Promise.resolve();
+
+    Promise.all([preloadImage(CONFIG.fluteSrc), loadRibbon, loadRibbonFont]).then(([, ribbonModule]) => {
+      startIntroAnimation(ribbonModule);
     });
 
-    function startIntroAnimation() {
+    function startIntroAnimation(ribbonModule) {
       // 5.1 Setup: Lock body scroll and hide real cursor
       document.body.classList.add("intro-active");
 
@@ -149,6 +163,20 @@ export function playIntro(rootEl = document.body, { onComplete } = {}) {
       overlay.appendChild(stage);
       overlay.appendChild(cursor);
       rootEl.appendChild(overlay);
+
+      // Optional 3D ribbon between stage and cursor (non-fatal if WebGL/CDN fails)
+      let ribbon = null;
+      if (ribbonModule && typeof ribbonModule.createRibbon === "function") {
+        try {
+          const candidate = ribbonModule.createRibbon({ stage });
+          if (candidate && candidate.backCanvas && candidate.frontCanvas) {
+            ribbon = candidate;
+          }
+        } catch (err) {
+          console.warn("3D ribbon initialization failed, continuing without ribbon:", err);
+          ribbon = null;
+        }
+      }
 
       // Helper to compute off-screen startPx for the flute (slides in from left to right)
       function getFluteStartPx() {
@@ -353,6 +381,15 @@ export function playIntro(rootEl = document.body, { onComplete } = {}) {
         if (writingTween) writingTween.kill();
         if (exitTimeline) exitTimeline.kill();
 
+        if (ribbon) {
+          try {
+            ribbon.dispose();
+          } catch (err) {
+            console.warn("Error disposing 3D ribbon:", err);
+          }
+          ribbon = null;
+        }
+
         window.removeEventListener("keydown", onKeyDown);
         overlay.removeEventListener("click", onOverlayClick);
 
@@ -417,8 +454,28 @@ export function playIntro(rootEl = document.body, { onComplete } = {}) {
         // Flute lands at:
         const fluteLandedTime = fluteStartTime + CONFIG.fluteSlideSec;
 
-        // holdSec now counts from when the flute has landed
-        const exitStartTime = fluteLandedTime + CONFIG.holdSec;
+        let ribbonEnd = fluteLandedTime;
+        if (ribbon) {
+          const ribbonStart = Math.max(0, fluteLandedTime + CONFIG.ribbonStartOffsetSec);
+          ribbonEnd = ribbonStart + CONFIG.ribbonFormSec;
+          const ribbonState = { p: 0 };
+          exitTimeline.to(
+            ribbonState,
+            {
+              p: 1,
+              duration: CONFIG.ribbonFormSec,
+              ease: CONFIG.ribbonEase,
+              onUpdate: () => ribbon.setProgress(ribbonState.p),
+            },
+            ribbonStart
+          );
+          exitTimeline.call(() => ribbon.setIdle(true), null, ribbonEnd);
+        }
+
+        // Hold before exit (ribbonHoldSec when ribbon is active, otherwise holdSec)
+        const exitStartTime = ribbon
+          ? Math.max(fluteLandedTime, ribbonEnd) + CONFIG.ribbonHoldSec
+          : fluteLandedTime + CONFIG.holdSec;
         exitTimeline.addLabel("exit", exitStartTime);
 
         // TODO(zoom): the zoom-forward transition will be inserted here later. Do not implement.
@@ -445,6 +502,19 @@ export function playIntro(rootEl = document.body, { onComplete } = {}) {
           },
           "exit"
         );
+
+        if (ribbon) {
+          exitTimeline.call(() => ribbon.setIdle(false), null, "exit");
+          exitTimeline.to(
+            [ribbon.backCanvas, ribbon.frontCanvas],
+            {
+              opacity: 0,
+              duration: CONFIG.exitSec * CONFIG.ribbonFadeOutFrac,
+              ease: "power1.out",
+            },
+            "exit"
+          );
+        }
 
         // Big text goes dark then fades out
         exitTimeline.to(
@@ -491,6 +561,10 @@ export function playIntro(rootEl = document.body, { onComplete } = {}) {
           if (tl) {
             // Jump flute straight to final position (x=0, opacity 1)
             gsap.set(fluteImg, { x: 0, opacity: 1 });
+            if (ribbon) {
+              ribbon.setProgress(1);
+              ribbon.setIdle(true);
+            }
             tl.seek("exit");
             tl.play();
           }
@@ -498,6 +572,10 @@ export function playIntro(rootEl = document.body, { onComplete } = {}) {
           if (exitTimeline) {
             if (exitTimeline.time() < exitTimeline.labels.exit) {
               gsap.set(fluteImg, { x: 0, opacity: 1 });
+              if (ribbon) {
+                ribbon.setProgress(1);
+                ribbon.setIdle(true);
+              }
               exitTimeline.seek("exit");
               exitTimeline.play();
             } else {
