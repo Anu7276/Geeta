@@ -6,7 +6,8 @@
     "dev": "next dev --webpack",
     "build": "next build --webpack",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint",
+    "check-knowledge": "node scripts/check-knowledge.mjs"
   },
   "dependencies": {
     "@google/genai": "^3.6.1",

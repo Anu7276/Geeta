@@ -39,7 +39,8 @@ function buildProfileSection(profile?: UserProfile): string {
 
 export function buildKrishnaSystemPrompt(
   language: Language,
-  profile?: UserProfile
+  profile?: UserProfile,
+  knowledge?: { characterBrief?: string; knowledgeBlock?: string }
 ): string {
   const languageDirective =
     language === "hi"
@@ -102,6 +103,23 @@ export function buildKrishnaSystemPrompt(
     "",
     languageDirective,
     profileSection,
+    knowledge?.characterBrief
+      ? `\nCHARACTER GUIDE:\n${knowledge.characterBrief}`
+      : "",
+    knowledge?.knowledgeBlock
+      ? [
+          "",
+          "KNOWLEDGE (retrieved for this conversation):",
+          knowledge.knowledgeBlock,
+          "",
+          "KNOWLEDGE RULES:",
+          "- Cite ONLY verse numbers explicitly listed in the KNOWLEDGE block above. NEVER invent or guess any other verse or chapter number.",
+          "- Explain the verse meaning in simple everyday words tied directly to the user's situation.",
+          language === "hi"
+            ? "- Use the Hindi meanings from KNOWLEDGE when replying in Hindi."
+            : "- Use plain, warm English when explaining the verse.",
+        ].join("\n")
+      : "",
   ]
     .filter((line, index, arr) => !(line === "" && arr[index - 1] === ""))
     .join("\n")

@@ -3,6 +3,7 @@ import {
   type Language,
   type UserProfile,
 } from "@/lib/krishnaPrompt";
+import { retrieveKnowledge } from "@/lib/knowledge";
 import {
   createKrishnaStream,
   getGeminiModel,
@@ -205,7 +206,11 @@ export async function POST(req: Request): Promise<Response> {
   }
 
   const { messages, language, profile } = validation.data;
-  const systemPrompt = buildKrishnaSystemPrompt(language, profile);
+  const retrieved = retrieveKnowledge(messages, language);
+  const systemPrompt = buildKrishnaSystemPrompt(language, profile, {
+    characterBrief: retrieved.characterBrief,
+    knowledgeBlock: retrieved.knowledgeBlock,
+  });
   const stream = createKrishnaStream({ messages, language, systemPrompt });
 
   return new Response(stream, {

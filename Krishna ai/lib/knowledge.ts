@@ -1,0 +1,406 @@
+import fs from "fs";
+import path from "path";
+import type { Language } from "./krishnaPrompt";
+
+export interface KnowledgeVerse {
+  chapter: number;
+  verse: number;
+  sanskrit: string;
+  transliteration: string;
+  text_ok: boolean;
+  meaning_ready: boolean;
+  meaning_reviewed: boolean;
+  themes: string[];
+  situations: string[];
+  meaning_en: string | null;
+  meaning_hi: string | null;
+  explanation_en: string | null;
+  explanation_hi: string | null;
+}
+
+export interface KnowledgeSituation {
+  id: string;
+  title_en: string;
+  title_hi: string;
+  themes: string[];
+  whats_really_happening: string;
+  gita_idea: string;
+  what_is_right: string;
+  practical_steps: string[];
+  mistakes_to_avoid: string[];
+}
+
+export interface KnowledgeStory {
+  id: string;
+  title: string;
+  summary: string;
+  lesson: string;
+  themes: string[];
+}
+
+interface KnowledgeStore {
+  verses: KnowledgeVerse[];
+  situations: KnowledgeSituation[];
+  stories: KnowledgeStory[];
+  characterBrief: string;
+}
+
+const THEME_KEYWORDS: Record<string, string[]> = {
+  anger: [
+    "anger", "angry", "mad", "furious", "rage", "irritated", "frustrated", "hate",
+    "gussa", "krodh", "chid", "bhadak", "गुस्सा", "क्रोध", "चिढ़"
+  ],
+  fear: [
+    "fear", "scared", "afraid", "terrified", "panic", "nervous", "phobia",
+    "dar", "darr", "ghabra", "ghabrahat", "डर", "घबरा", "भय"
+  ],
+  grief: [
+    "grief", "sad", "crying", "cry", "heartbroken", "loss", "died", "miss",
+    "dukh", "dukhi", "udaas", "rona", "shok", "दुख", "उदास", "शोक", "रो"
+  ],
+  attachment: [
+    "attached", "attachment", "cling", "obsess", "let go", "move on", "addicted", "phone", "scroll", "reels", "instagram", "youtube",
+    "moh", "lat", "chhod", "चिपक", "लत", "मोह", "फ़ोन", "मोबाइल"
+  ],
+  duty: [
+    "duty", "study", "exam", "exams", "work", "job", "responsibility", "career", "college", "dharma",
+    "padhai", "pariksha", "kaam", "kartavya", "पढ़ाई", "परीक्षा", "काम", "कर्तव्य"
+  ],
+  discipline: [
+    "discipline", "habit", "routine", "consistent", "focus", "phone", "addiction", "distracted", "binge", "sleep",
+    "niyam", "aadat", "lat", "अनुशासन", "आदत", "लत"
+  ],
+  focus: [
+    "focus", "concentrate", "distract", "scattered", "attention", "study", "exam",
+    "dhyan", "ekagra", "bhatak", "ध्यान", "एकाग्र", "भटक"
+  ],
+  overthinking: [
+    "overthinking", "overthink", "thoughts", "mind racing", "loop", "spiral", "replaying", "cant sleep",
+    "zyada soch", "jyada soch", "soch raha", "soch rahi", "dimag", "ज़्यादा सोच", "सोचता", "दिमाग"
+  ],
+  heartbreak: [
+    "breakup", "broke up", "ex", "dumped", "heartbreak", "love", "relationship ended",
+    "dil toota", "pyaar", "pyar", "chhod diya", "ब्रेकअप", "दिल टूट", "प्यार"
+  ],
+  betrayal: [
+    "betrayal", "betrayed", "cheat", "cheated", "cheating", "lied", "backstab", "trust",
+    "dhokha", "dhoka", "vishwas", "धोखा", "विश्वास", "छल"
+  ],
+  failure: [
+    "fail", "failed", "failure", "rejected", "rejection", "lost", "marks", "low score", "flunked",
+    "haar", "asafal", "nakam", "हार", "असफल", "फेल"
+  ],
+  ego: [
+    "ego", "pride", "insult", "respect", "arrogant", "hurt pride", "revenge", "prove",
+    "ahankar", "ghamand", "izzat", "अहंकार", "घमंड", "बदला"
+  ],
+  motivation: [
+    "motivate", "motivation", "unmotivated", "hopeless", "give up", "quitting", "pointless", "tired",
+    "prerit", "himmat", "thak", "प्रेरित", "हिम्मत", "थक"
+  ],
+  comparison: [
+    "compare", "comparison", "jealous", "jealousy", "envy", "behind", "everyone else", "peers",
+    "tulna", "jalan", "irsha", "तुलना", "जलन", "ईर्ष्या"
+  ],
+  laziness: [
+    "lazy", "laziness", "procrastinate", "procrastination", "avoiding", "delay", "putting off", "bed",
+    "alsi", "alas", "taalna", "kal karenge", "आलसी", "आलस्य", "टाल"
+  ],
+  relationships: [
+    "family", "parents", "mother", "father", "friend", "friends", "partner", "lonely", "alone", "akela", "akelapan", "marriage",
+    "maa", "papa", "gharwale", "parivar", "dost", "rishta", "अकेला", "परिवार", "माता", "पिता", "दोस्त", "रिश्ता"
+  ],
+  death: [
+    "death", "died", "passed away", "funeral", "gone forever", "mortality",
+    "mrityu", "maut", "मृत्यु", "मौत"
+  ],
+  doubt: [
+    "doubt", "confused", "confusion", "unsure", "career", "decision", "which path", "confidence", "self doubt",
+    "uljhan", "shanka", "samajh nahi", "कन्फ्यूज", "उलझन", "शक", "आत्मविश्वास"
+  ],
+  patience: [
+    "patience", "impatient", "wait", "slow", "rush", "restless", "peace", "calm",
+    "dhairya", "sabr", "shanti", "धैर्य", "सब्र", "शांति"
+  ],
+  anxiety: [
+    "anxiety", "anxious", "panic", "stress", "stressed", "worry", "worried", "exam", "pressure",
+    "chinta", "tanaav", "bechain", "चिंता", "तनाव", "बेचैन"
+  ]
+};
+
+const SITUATION_HINTS: Record<string, string[]> = {
+  breakup: ["breakup", "broke up", "ex", "dumped", "heartbreak", "dil toota", "ब्रेकअप"],
+  betrayal: ["cheat", "cheated", "betray", "dhokha", "dhoka", "lied", "धोखा"],
+  exam_anxiety: ["exam", "test", "marks", "study", "studying", "padhai", "pariksha", "परीक्षा", "पढ़ाई"],
+  phone_addiction: ["phone", "mobile", "scroll", "reels", "instagram", "youtube", "screen", "फ़ोन"],
+  loneliness: ["lonely", "alone", "akela", "akelapan", "no friends", "अकेला"],
+  jealousy: ["jealous", "envy", "jalan", "compare", "comparison", "जलन", "तुलना"],
+  career_confusion: ["career", "job", "degree", "stream", "future", "करियर", "नौकरी"],
+  family_pressure: ["parents", "family", "mother", "father", "gharwale", "papa", "maa", "परिवार", "माता", "पिता"],
+  procrastination: ["procrastinat", "avoiding", "delay", "taal", "lazy", "आलस्य", "टाल"],
+  failure: ["fail", "failed", "rejected", "haar", "फेल", "असफल"],
+  low_confidence: ["confidence", "worthless", "not good enough", "insecure", "आत्मविश्वास"],
+  grief: ["died", "passed away", "grief", "loss", "शोक", "मृत्यु"]
+};
+
+const VAGUE_ONLY_PHRASES = new Set([
+  "hi", "hello", "hey", "namaste", "pranam",
+  "i'm overthinking", "im overthinking", "i am overthinking", "overthinking",
+  "i'm stressed", "im stressed", "i am stressed", "stressed", "stress",
+  "i feel lost", "feel lost", "lost", "i am lost",
+  "i feel sad", "i am sad", "sad",
+  "motivate me", "help", "help me",
+  "मैं ज़्यादा सोच रहा हूँ", "मैं बहुत ज़्यादा सोच रहा हूँ", "मुझे प्रेरित करें", "तनाव", "उदास"
+]);
+
+let cachedStore: KnowledgeStore | null = null;
+const verseUsageTick = new Map<string, number>();
+let globalQueryCounter = 0;
+
+function compressCharacterMd(raw: string): string {
+  const cleaned = raw
+    .replace(/^#+\s*/gm, "")
+    .replace(/\*\*/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+  const words = cleaned.split(" ");
+  if (words.length <= 250) {
+    return cleaned;
+  }
+  return words.slice(0, 250).join(" ") + "...";
+}
+
+function loadStore(): KnowledgeStore {
+  if (cachedStore) {
+    return cachedStore;
+  }
+
+  const baseDir = path.join(process.cwd(), "knowledge");
+  const verses = JSON.parse(
+    fs.readFileSync(path.join(baseDir, "verses.json"), "utf8")
+  ) as KnowledgeVerse[];
+  const situationsRaw = JSON.parse(
+    fs.readFileSync(path.join(baseDir, "situations.json"), "utf8")
+  ) as { situations: KnowledgeSituation[] };
+  const storiesRaw = JSON.parse(
+    fs.readFileSync(path.join(baseDir, "stories.json"), "utf8")
+  ) as { stories: KnowledgeStory[] };
+  const characterRaw = fs.readFileSync(path.join(baseDir, "character.md"), "utf8");
+
+  cachedStore = {
+    verses,
+    situations: situationsRaw.situations ?? [],
+    stories: storiesRaw.stories ?? [],
+    characterBrief: compressCharacterMd(characterRaw),
+  };
+
+  return cachedStore;
+}
+
+// Warm cache at module load on server startup
+try {
+  loadStore();
+} catch {
+  // Will retry on request if invoked during static build edge cases
+}
+
+export function isVagueUserContext(userMessages: string[]): boolean {
+  const combined = userMessages.join(" ").trim().toLowerCase();
+  if (!combined) return true;
+
+  const normalized = combined.replace(/[.!?,"']/g, "").trim();
+  if (VAGUE_ONLY_PHRASES.has(normalized)) {
+    return true;
+  }
+
+  const wordCount = normalized.split(/\s+/).filter(Boolean).length;
+  // If user has only sent 1 short generic message (<= 5 words) without concrete details
+  if (userMessages.length === 1 && wordCount <= 5) {
+    const hasConcreteHint = Object.values(SITUATION_HINTS).some((kws) =>
+      kws.some((kw) => normalized.includes(kw))
+    );
+    // Chips like "Exam anxiety", "Phone addiction", "Anger" have concrete hints;
+    // generic phrases like "I'm overthinking" or "I feel lost" should clarify first.
+    if (!hasConcreteHint) {
+      return true;
+    }
+  }
+
+  return false;
+}
+
+export function matchThemes(text: string): string[] {
+  const lower = text.toLowerCase();
+  const scores: Array<{ theme: string; hits: number }> = [];
+
+  for (const [theme, keywords] of Object.entries(THEME_KEYWORDS)) {
+    let hits = 0;
+    for (const kw of keywords) {
+      if (lower.includes(kw)) {
+        hits += 1;
+      }
+    }
+    if (hits > 0) {
+      scores.push({ theme, hits });
+    }
+  }
+
+  scores.sort((a, b) => b.hits - a.hits);
+  return scores.map((s) => s.theme);
+}
+
+export interface RetrievalResult {
+  isVague: boolean;
+  matchedThemes: string[];
+  characterBrief: string;
+  verses: KnowledgeVerse[];
+  story: KnowledgeStory | null;
+  situation: KnowledgeSituation | null;
+  knowledgeBlock: string;
+  knowledgeTokenEstimate: number;
+}
+
+function estimateTokens(text: string): number {
+  return Math.ceil(text.length / 3.8);
+}
+
+export function retrieveKnowledge(
+  messages: Array<{ role: "user" | "assistant"; content: string }>,
+  language: Language,
+  options?: { recordUsage?: boolean }
+): RetrievalResult {
+  const store = loadStore();
+  const lastThreeUserMsgs = messages
+    .filter((m) => m.role === "user")
+    .slice(-3)
+    .map((m) => m.content.trim())
+    .filter(Boolean);
+
+  const combinedText = lastThreeUserMsgs.join(" ");
+  const vague = isVagueUserContext(lastThreeUserMsgs);
+
+  if (vague) {
+    return {
+      isVague: true,
+      matchedThemes: [],
+      characterBrief: store.characterBrief,
+      verses: [],
+      story: null,
+      situation: null,
+      knowledgeBlock: "",
+      knowledgeTokenEstimate: 0,
+    };
+  }
+
+  globalQueryCounter += 1;
+  const matchedThemes = matchThemes(combinedText);
+  const themeSet = new Set(matchedThemes);
+  const lower = combinedText.toLowerCase();
+
+  // Pick top 1 situation
+  const scoredSituations = store.situations.map((sit) => {
+    let score = 0;
+    for (const t of sit.themes) {
+      if (themeSet.has(t)) score += 2;
+    }
+    const hints = SITUATION_HINTS[sit.id] ?? [];
+    for (const h of hints) {
+      if (lower.includes(h)) score += 4;
+    }
+    if (lower.includes(sit.id.replace(/_/g, " "))) score += 4;
+    return { sit, score };
+  });
+  scoredSituations.sort((a, b) => b.score - a.score);
+  const topSituation =
+    scoredSituations[0] && scoredSituations[0].score > 0
+      ? scoredSituations[0].sit
+      : store.situations[0] ?? null;
+
+  // Pick top 2 verses (meaning_ready && meaning_reviewed ONLY) with small recency bonus
+  const eligibleVerses = store.verses.filter(
+    (v) => v.meaning_ready && v.meaning_reviewed
+  );
+
+  const scoredVerses = eligibleVerses.map((v) => {
+    let score = 0;
+    for (const t of v.themes) {
+      if (themeSet.has(t)) score += 3;
+    }
+    if (topSituation && v.situations.includes(topSituation.id)) {
+      score += 2.5;
+    }
+    const key = `${v.chapter}:${v.verse}`;
+    const lastUsed = verseUsageTick.get(key) ?? 0;
+    const age = globalQueryCounter - lastUsed;
+    // Small recency bonus (up to +1.2) so less-recently used verses rotate naturally
+    const recencyBonus = lastUsed === 0 ? 1.2 : Math.min(1.2, age * 0.25);
+    return { v, key, score: score + (score > 0 ? recencyBonus : 0) };
+  });
+
+  scoredVerses.sort((a, b) => b.score - a.score);
+  const topVerses = scoredVerses
+    .filter((x) => x.score > 0)
+    .slice(0, 2)
+    .map((x) => x.v);
+
+  if (options?.recordUsage !== false) {
+    for (const v of topVerses) {
+      verseUsageTick.set(`${v.chapter}:${v.verse}`, globalQueryCounter);
+    }
+  }
+
+  // Pick top 1 story
+  const scoredStories = store.stories.map((st) => {
+    let score = 0;
+    for (const t of st.themes) {
+      if (themeSet.has(t)) score += 2;
+    }
+    return { st, score };
+  });
+  scoredStories.sort((a, b) => b.score - a.score);
+  const topStory =
+    scoredStories[0] && scoredStories[0].score > 0
+      ? scoredStories[0].st
+      : null;
+
+  // Build KNOWLEDGE block capped around ~700 tokens (~2600 chars)
+  const parts: string[] = [];
+  if (topSituation) {
+    const title =
+      language === "hi" ? topSituation.title_hi : topSituation.title_en;
+    parts.push(
+      `SITUATION (${title}): Root: ${topSituation.whats_really_happening} Right action: ${topSituation.what_is_right} Steps: ${topSituation.practical_steps.join(" | ")} Avoid: ${topSituation.mistakes_to_avoid.join(" | ")}`
+    );
+  }
+
+  if (topVerses.length > 0) {
+    const verseLines = topVerses.map((v) => {
+      const meaning = language === "hi" ? v.meaning_hi : v.meaning_en;
+      const expl = language === "hi" ? v.explanation_hi : v.explanation_en;
+      return `- Gita ${v.chapter}.${v.verse}: ${meaning ?? ""} (${expl ?? ""})`;
+    });
+    parts.push(`VERIFIED VERSES (cite ONLY from this list):\n${verseLines.join("\n")}`);
+  }
+
+  if (topStory) {
+    parts.push(
+      `STORY (${topStory.title}): ${topStory.summary} Lesson: ${topStory.lesson}`
+    );
+  }
+
+  let knowledgeBlock = parts.join("\n\n");
+  if (knowledgeBlock.length > 2650) {
+    knowledgeBlock = knowledgeBlock.slice(0, 2647) + "...";
+  }
+
+  return {
+    isVague: false,
+    matchedThemes,
+    characterBrief: store.characterBrief,
+    verses: topVerses,
+    story: topStory,
+    situation: topSituation,
+    knowledgeBlock,
+    knowledgeTokenEstimate: estimateTokens(knowledgeBlock),
+  };
+}

@@ -1,0 +1,60 @@
+{
+  "stories": [
+    {
+      "id": "arjunas_collapse",
+      "title": "Arjuna's Collapse on the Battlefield",
+      "summary": "Standing between two armies at Kurukshetra, Arjuna—the finest archer of his age—suddenly lost his nerve. Looking at teachers and relatives across the field, his hands trembled, his bow slipped, and he sat down in despair, inventing noble-sounding reasons to quit. Krishna did not mock him, nor did he agree with his excuses. Calmly, Krishna showed him that his collapse came from attachment and fear of loss, not wisdom, and guided him back to his duty one clear step at a time.",
+      "lesson": "Even strong people freeze when emotion overwhelms them; honesty about fear is where real courage begins.",
+      "themes": ["fear", "overthinking", "doubt", "duty", "grief"]
+    },
+    {
+      "id": "karna_dharma",
+      "title": "Karna's Skill Shadowed by Resentment",
+      "summary": "Karna was gifted, brave, and famously generous—he never turned away anyone who asked him for help. Yet throughout his life, he let wounded pride and bitterness toward Arjuna dictate his alliances. Even when he knew Duryodhana's path was unjust, Karna stayed bound by ego and obligation, defending wrong choices out of resentment. His talent never failed him, but clinging to old wounds and proving himself to the wrong crowd cost him clarity when it mattered most.",
+      "lesson": "Talent without inner clarity gets trapped by ego and resentment; do not let old wounds choose your loyalties.",
+      "themes": ["ego", "comparison", "anger", "betrayal", "duty"]
+    },
+    {
+      "id": "draupadi_surrender",
+      "title": "Draupadi Letting Go of Pride in Crisis",
+      "summary": "Dragged into a crowded hall while silent elders looked away, Draupadi first argued with sharp logic and held tightly to her own strength and dignity. When every human protector failed her and her strength gave out, she stopped clinging to her own frantic grip and called out sincerely for help from the heart. Only when she let go of trying to fight the impossible alone did quiet strength and protection arrive to cover her.",
+      "lesson": "When a crisis is bigger than your control, dropping panic and asking for real help opens the door to strength.",
+      "themes": ["betrayal", "fear", "grief", "ego", "patience"]
+    },
+    {
+      "id": "sudama_friendship",
+      "title": "Sudama and the Handful of Rice",
+      "summary": "Sudama lived in quiet poverty while his childhood friend Krishna ruled a grand kingdom in Dwarka. Too proud to beg yet urged by his family, Sudama walked miles carrying only a small bundle of flattened rice, feeling embarrassed by how little he had to offer. Krishna ran barefoot to welcome him, washed his dusty feet, and ate the humble rice with joy—never judging him by wealth, status, or comparison.",
+      "lesson": "Your worth is never measured by status or comparison; sincere effort and honest friendship outweigh grand shows.",
+      "themes": ["comparison", "ego", "relationships", "motivation"]
+    },
+    {
+      "id": "govardhan_lift",
+      "title": "Lifting Govardhan Together",
+      "summary": "When fierce storms flooded Vrindavan, the villagers panicked and thought they were helpless against Indra's anger. Krishna led them to Govardhan Hill and lifted it on his little finger, creating shelter for everyone. Yet he also asked the villagers to place their wooden sticks beneath the rock alongside him. Sharing the weight together turned terror into calm trust, teaching them to rely on grounded, collective effort rather than fear-driven superstition.",
+      "lesson": "Do not freeze before storms you did not cause; steady courage and grounded action protect what matters.",
+      "themes": ["fear", "anxiety", "duty", "motivation", "patience"]
+    },
+    {
+      "id": "kaliya_taming",
+      "title": "Taming Kaliya Without Destroying Him",
+      "summary": "The giant serpent Kaliya poisoned the river Yamuna out of fear and arrogance, making the water toxic for everyone in Vrindavan. Young Krishna dove straight into the dark river, stayed calm while coiled tightly, and danced steadily on Kaliya's hoods until the serpent's pride broke. Instead of killing him out of rage, Krishna asked him to leave the river and live peacefully in the ocean, restoring clean water without cruelty.",
+      "lesson": "Confronting a toxic habit or conflict calmly—firmly yet without hatred—clears the poison from your life.",
+      "themes": ["anger", "discipline", "ego", "patience", "fear"]
+    },
+    {
+      "id": "arjuna_birds_eye",
+      "title": "Arjuna and the Bird's Eye",
+      "summary": "During an archery test, Drona placed a wooden bird high in a tree and asked each prince what he saw before shooting. Most described the branches, the leaves, the sky, and their brothers standing nearby, so Drona told them to step back. Only Arjuna answered that he saw nothing except the bird's eye. Because his attention was undivided, his arrow hit cleanly without wasted motion or anxious second-guessing.",
+      "lesson": "Scattered attention breeds anxiety; narrowing your focus to the one task in front of you brings calm precision.",
+      "themes": ["focus", "overthinking", "discipline", "anxiety", "laziness"]
+    },
+    {
+      "id": "uddhava_vrindavan",
+      "title": "Uddhava Learning Heartfelt Steadiness",
+      "summary": "Uddhava was brilliant with logic and proud of his bookish detachment, so Krishna sent him to Vrindavan to comfort the grieving gopis after Krishna left for Mathura. Uddhava arrived ready to deliver dry philosophy, expecting them to forget their heartbreak instantly. Instead, seeing how deeply they loved while still tending their daily homes and duties humbled him. He learned that true steadiness does not mean turning cold—it means feeling deeply while still living responsibly.",
+      "lesson": "Healing from heartbreak does not mean becoming cold; you can carry love and still honor your daily life.",
+      "themes": ["heartbreak", "grief", "attachment", "relationships", "patience"]
+    }
+  ]
+}

@@ -4,84 +4,288 @@
       "id": "overthinking",
       "title_en": "Overthinking & Mental Noise",
       "title_hi": "ज़्यादा सोचना और मन की अशांति",
-      "root_pattern": "Trying to control every future outcome in the head instead of acting on the single duty in front of you.",
-      "truth_to_name": "Overthinking often disguises avoidance—replaying scenarios feels like effort, yet keeps you from taking one real step.",
-      "gita_principles": ["2.47", "2.48", "6.26", "6.34", "6.35"],
-      "dharma_direction": "Bring attention back from imagined outcomes to one concrete action in the present hour.",
+      "themes": ["overthinking", "anxiety", "focus", "doubt"],
+      "whats_really_happening": "You are trying to solve every future possibility in your head instead of acting on the one decision in front of you. Replaying scenarios feels like effort, yet it keeps you frozen.",
+      "gita_idea": "Act sincerely in the present hour without clinging to future outcomes (2.47), and gently pull the wandering mind back to one point through steady practice (6.26, 6.35).",
+      "what_is_right": "Leave the mental courtroom and take one honest, small action on what you can actually control today.",
       "practical_steps": [
-        "Write down the one decision you are actually postponing.",
-        "Set a 25-minute timer and work on the smallest piece of it without checking your phone.",
-        "Accept that clarity comes after action, not before."
+        "Write down the single decision or worry you are circling around in one plain sentence.",
+        "Ask what part of it is in your hands today, and cross out what belongs to tomorrow.",
+        "Set a 25-minute timer and do one concrete task on it with your phone out of reach."
+      ],
+      "mistakes_to_avoid": [
+        "Waiting until you feel 100% certain before taking the first step.",
+        "Mistaking endless mental rehearsal for real preparation."
       ]
     },
     {
       "id": "exam_anxiety",
       "title_en": "Exam & Performance Anxiety",
       "title_hi": "परीक्षा और परिणाम का डर",
-      "root_pattern": "Tying self-worth to marks or results rather than steady daily preparation.",
-      "truth_to_name": "Panic before an exam usually comes from days of avoiding uncomfortable topics and staring at the final score instead of today's study block.",
-      "gita_principles": ["2.47", "2.50", "3.8", "6.5"],
-      "dharma_direction": "Honor the craft of preparation today and release obsession with the grade.",
+      "themes": ["anxiety", "fear", "duty", "focus"],
+      "whats_really_happening": "Panic is rarely coming from the exam paper itself; it comes from staring at the final marks and avoiding the chapters that feel uncomfortable today.",
+      "gita_idea": "Your right is to the work alone, never to the fruit (2.47), and skill in action grows from a balanced, steady mind (2.50).",
+      "what_is_right": "Stop negotiating with your mood and honor today's study block with quiet discipline.",
       "practical_steps": [
-        "Pick one weak chapter and study it for 45 distraction-free minutes tonight.",
-        "List the topics you fear most and start with the easiest one tomorrow morning.",
-        "Measure your day by focused hours completed, not by anxious predictions."
+        "Tonight, pick one uncomfortable topic and study it for 45 minutes with the phone in another room.",
+        "List the 5 chapters you fear most and start with the easiest one tomorrow morning.",
+        "Measure your day by focused study blocks completed, not by anxious score predictions."
+      ],
+      "mistakes_to_avoid": [
+        "Pulling all-nighters that wreck sleep and focus the next day.",
+        "Comparing your preparation speed to classmates right before the test."
       ]
     },
     {
       "id": "anger",
       "title_en": "Anger & Frustration",
       "title_hi": "क्रोध और चिड़चिड़ापन",
-      "root_pattern": "Unmet expectations or wounded ego turning into heat and clouded judgment.",
-      "truth_to_name": "Anger rarely fixes the unfairness; it usually harms your own clarity and pushes you into words you regret.",
-      "gita_principles": ["2.56", "2.62", "2.63", "12.13", "16.1"],
-      "dharma_direction": "Pause before speaking, separate your ego from the event, and respond with firm fairness.",
+      "themes": ["anger", "ego", "patience", "relationships"],
+      "whats_really_happening": "An unmet expectation or wounded pride has turned into heat, and your mind now wants to punish or win rather than solve.",
+      "gita_idea": "Dwelling on desires creates attachment, and thwarted desire explodes into anger (2.62), which clouds judgment and leads to words you regret (2.63).",
+      "what_is_right": "Pause before speaking, protect your own clarity first, and set firm boundaries without cruelty.",
       "practical_steps": [
-        "Step away for 10 minutes before replying when your chest feels tight.",
-        "Ask yourself what expectation or pride was hurt underneath the anger.",
-        "If action is needed, state the boundary calmly without trying to punish."
+        "Step away from the conversation or screen for 10 minutes before replying.",
+        "Name the hurt expectation or bruised ego underneath the heat.",
+        "If a boundary is needed, state it calmly in two sentences without trying to wound."
+      ],
+      "mistakes_to_avoid": [
+        "Sending messages or making ultimatums while your heart is racing.",
+        "Believing that shouting proves you are strong or right."
       ]
     },
     {
       "id": "phone_addiction",
       "title_en": "Phone & Distraction Habits",
       "title_hi": "फ़ोन और भटकाव की आदत",
-      "root_pattern": "Trading quiet focus for endless stimulation to escape boredom or discomfort.",
-      "truth_to_name": "You do not lack time—you are giving your attention away in tiny pieces because sitting with stillness feels uncomfortable.",
-      "gita_principles": ["2.70", "6.6", "6.17", "6.26", "6.35"],
-      "dharma_direction": "Reclaim your senses gently by designing friction around distraction and rhythm around rest.",
+      "themes": ["discipline", "focus", "attachment", "laziness"],
+      "whats_really_happening": "You are trading quiet focus for endless stimulation because sitting with boredom, effort, or loneliness feels uncomfortable.",
+      "gita_idea": "Peace belongs to the mind that is not dragged around by every passing urge, like a calm ocean receiving rivers (2.70), built through balanced daily habits (6.17).",
+      "what_is_right": "Reclaim your attention by adding physical friction to the phone and protecting one quiet hour daily.",
       "practical_steps": [
         "Charge your phone outside your bedroom tonight.",
-        "Keep the first 30 minutes of your morning completely screen-free.",
-        "Replace one evening scroll session with a walk, reading, or talking to someone you care about."
+        "Keep the first 30 minutes after waking up completely screen-free.",
+        "Replace one evening scroll window with a 20-minute walk or reading a physical page."
+      ],
+      "mistakes_to_avoid": [
+        "Relying on willpower alone while keeping distracting apps one tap away.",
+        "Shaming yourself after a binge scroll instead of resetting the next hour."
       ]
     },
     {
       "id": "lack_of_motivation",
       "title_en": "Feeling Lost or Unmotivated",
       "title_hi": "दिशाहीन या निराश महसूस करना",
-      "root_pattern": "Waiting for a burst of inspiration before honoring your own responsibilities.",
-      "truth_to_name": "Waiting to 'feel motivated' is another way of handing your day over to mood. Steady duty builds momentum.",
-      "gita_principles": ["3.19", "3.21", "3.35", "6.5", "18.47"],
-      "dharma_direction": "Walk your own path with small, honest effort rather than comparing yourself to others.",
+      "themes": ["motivation", "duty", "laziness", "doubt"],
+      "whats_really_happening": "You are waiting to feel inspired before you begin, which hands control of your day over to passing moods.",
+      "gita_idea": "Steady action is better than passive waiting (3.8), and you lift yourself by keeping small promises to yourself (6.5).",
+      "what_is_right": "Act first on a modest, honest duty; momentum and warmth follow action, not the reverse.",
       "practical_steps": [
-        "Choose one neglected duty you can finish in under 30 minutes today.",
-        "Stop comparing your chapter one to someone else's chapter ten.",
-        "Keep one small daily promise to yourself for seven days straight."
+        "Pick one neglected task you can finish in 20 minutes and complete it right now.",
+        "Keep one small daily commitment for seven days straight regardless of mood.",
+        "Cut one energy drain—late-night scrolling or passive comparison—for this week."
+      ],
+      "mistakes_to_avoid": [
+        "Waiting for a dramatic burst of passion before doing ordinary daily work.",
+        "Setting huge, unrealistic 10-hour plans that collapse on day two."
       ]
     },
     {
       "id": "fear_and_doubt",
       "title_en": "Fear of Failure & Self-Doubt",
       "title_hi": "असफलता का डर और संदेह",
-      "root_pattern": "Believing that a setback defines your worth or that conditions must be perfect before you act.",
-      "truth_to_name": "Standing still out of fear of failing is already choosing defeat. Courage is acting cleanly while uncertain.",
-      "gita_principles": ["2.14", "2.38", "4.18", "11.33", "18.66"],
-      "dharma_direction": "Treat success and failure as temporary weather and commit to sincere action.",
+      "themes": ["fear", "doubt", "failure", "motivation"],
+      "whats_really_happening": "Fear of looking foolish or failing is keeping you parked on the sidelines, which quietly guarantees the very defeat you dread.",
+      "gita_idea": "Meet gain and loss evenly (2.38), act cleanly despite uncertainty (11.33), and release paralyzing guilt (18.66).",
+      "what_is_right": "Step forward with honesty while fear is still in the room rather than waiting for fear to vanish.",
       "practical_steps": [
-        "Name the worst realistic outcome and notice you can survive it.",
-        "Take the first visible step today—send the message, start the draft, or ask the question.",
-        "Review effort honestly each night without self-condemnation."
+        "Write down the worst realistic outcome and verify you would survive it.",
+        "Take one visible step today—send the application, start the draft, or ask the question.",
+        "Review your effort tonight based on honesty, not perfection."
+      ],
+      "mistakes_to_avoid": [
+        "Confusing caution with endless delay.",
+        "Treating one uncertain attempt as a permanent verdict on your worth."
+      ]
+    },
+    {
+      "id": "breakup",
+      "title_en": "Heartbreak & Breakup",
+      "title_hi": "दिल टूटना और रिश्ता खत्म होना",
+      "themes": ["heartbreak", "attachment", "grief", "relationships"],
+      "whats_really_happening": "You built your daily identity and future around another person, and now the sudden absence feels like losing yourself.",
+      "gita_idea": "Seasons of joy and pain arrive and pass (2.14), and steadiness means not letting attachment destroy your dignity (2.56).",
+      "what_is_right": "Grieve honestly without begging, stalking, or turning pain into bitterness.",
+      "practical_steps": [
+        "Pause checking their profile or old chats for the next 14 days.",
+        "Keep your basic daily anchor: regular sleep, a meal on time, and 20 minutes of movement.",
+        "Talk honestly with one trusted friend or family member instead of carrying it alone at night."
+      ],
+      "mistakes_to_avoid": [
+        "Chasing closure from the person who broke your trust.",
+        "Making permanent promises about never trusting anyone again while raw."
+      ]
+    },
+    {
+      "id": "betrayal",
+      "title_en": "Betrayal & Broken Trust",
+      "title_hi": "धोखा और विश्वास टूटना",
+      "themes": ["betrayal", "anger", "heartbreak", "relationships"],
+      "whats_really_happening": "Someone you trusted acted dishonestly, and part of you now wants revenge or wants to blame yourself for trusting at all.",
+      "gita_idea": "Do not let anger rob your wisdom (2.63); respond without malice (12.13) while staying firm on truth and boundaries.",
+      "what_is_right": "See the person's behavior clearly, protect yourself with firm boundaries, and refuse to become cruel like what hurt you.",
+      "practical_steps": [
+        "Stop replaying what you 'should have noticed' and look at the facts as they stand today.",
+        "Set clear distance or practical boundaries—do not hand back trust without changed behavior.",
+        "Channel your energy into rebuilding your own routine rather than plotting payback."
+      ],
+      "mistakes_to_avoid": [
+        "Hurting yourself or stooping to deceit just to 'get even.'",
+        "Accepting disrespect again out of fear of being alone."
+      ]
+    },
+    {
+      "id": "jealousy",
+      "title_en": "Jealousy & Comparison",
+      "title_hi": "जलन और दूसरों से तुलना",
+      "themes": ["comparison", "ego", "attachment", "patience"],
+      "whats_really_happening": "You are measuring your private struggles against someone else's visible highlight reel and treating their win as your loss.",
+      "gita_idea": "Walking your own imperfect path is far better than imitating someone else's role (3.35, 18.47).",
+      "what_is_right": "Turn your eyes back to your own lane, own craft, and honest next step.",
+      "practical_steps": [
+        "Mute or unfollow accounts that trigger daily envy for 30 days.",
+        "Write down 3 skills you are building on your own timeline and spend 30 minutes on one today.",
+        "Practice genuinely wishing well for one peer without shrinking your own effort."
+      ],
+      "mistakes_to_avoid": [
+        "Copying someone else's career or life choice just to catch up.",
+        "Diminishing others' hard work to soothe your own insecurity."
+      ]
+    },
+    {
+      "id": "loneliness",
+      "title_en": "Loneliness & Feeling Unseen",
+      "title_hi": "अकेलापन और अनदेखा महसूस करना",
+      "themes": ["relationships", "grief", "patience", "doubt"],
+      "whats_really_happening": "You feel disconnected from the people around you, and passive scrolling only deepens the quiet ache.",
+      "gita_idea": "Become a steady friend to yourself first (6.5) and cultivate genuine goodwill toward others (12.13).",
+      "what_is_right": "Stop waiting to be noticed and initiate one small, real human connection while building comfort in your own company.",
+      "practical_steps": [
+        "Message or call one friend or relative today just to ask how they are doing.",
+        "Spend 20 minutes outside in a public space—walk, library, or park—without headphones.",
+        "Create one reliable evening routine that feels grounding rather than empty."
+      ],
+      "mistakes_to_avoid": [
+        "Replacing real conversation with endless social media or late-night texting.",
+        "Assuming nobody cares just because nobody reached out first today."
+      ]
+    },
+    {
+      "id": "career_confusion",
+      "title_en": "Career & Path Confusion",
+      "title_hi": "करियर और दिशा की उलझन",
+      "themes": ["doubt", "duty", "comparison", "focus"],
+      "whats_really_happening": "You want a guaranteed 10-year answer before taking a 30-day test, and fear of choosing wrong keeps you paralyzed.",
+      "gita_idea": "Your own duty done sincerely beats living someone else's script (3.35, 18.47), and skill grows through focused action (2.50).",
+      "what_is_right": "Pick the most honest option in front of you and test it in reality for 30 days instead of debating forever.",
+      "practical_steps": [
+        "Narrow your options down to two realistic paths and list what each daily workday actually looks like.",
+        "Talk to one person actually doing that work—ask what their hardest Tuesday looks like.",
+        "Commit to a 30-day small project or skill sprint in your top choice before re-evaluating."
+      ],
+      "mistakes_to_avoid": [
+        "Choosing purely for status, applause, or parental bragging rights.",
+        "Switching directions every two weeks before giving anything real effort."
+      ]
+    },
+    {
+      "id": "failure",
+      "title_en": "Handling Failure & Setbacks",
+      "title_hi": "असफलता और हार से उबरना",
+      "themes": ["failure", "grief", "ego", "patience"],
+      "whats_really_happening": "A setback bruised your pride, and you are turning 'this attempt failed' into 'I am a failure.'",
+      "gita_idea": "Meet success and failure with steady balance (2.38, 2.48) and lift yourself up again by your own honest effort (6.5).",
+      "what_is_right": "Separate your worth from the result, examine what went wrong truthfully, and step back onto the field.",
+      "practical_steps": [
+        "Write down 3 concrete reasons the attempt fell short—without blaming luck or insulting yourself.",
+        "Identify the single skill or habit gap you can train over the next 2 weeks.",
+        "Take one small forward action within 24 hours so defeat does not harden into avoidance."
+      ],
+      "mistakes_to_avoid": [
+        "Hiding from people out of embarrassment.",
+        "Blaming everyone else so you never fix your own weak spot."
+      ]
+    },
+    {
+      "id": "family_pressure",
+      "title_en": "Family Pressure & Expectations",
+      "title_hi": "परिवार का दबाव और उम्मीदें",
+      "themes": ["relationships", "fear", "duty", "ego"],
+      "whats_really_happening": "You are torn between keeping the peace at home and honoring your own honest path, leading to silent resentment.",
+      "gita_idea": "Act with integrity and respect without acting purely out of fear (16.1), and honor your own true duty (18.47).",
+      "what_is_right": "Respect your family with calm warmth while speaking truthfully about your path and backing your words with real effort.",
+      "practical_steps": [
+        "Separate their genuine care for your safety from their fear or rigid expectations.",
+        "Prepare a calm, concrete plan before having a serious talk—show responsibility, not rebellion.",
+        "State your view respectfully in one clear conversation without shouting or retreating."
+      ],
+      "mistakes_to_avoid": [
+        "Agreeing silently to avoid conflict and then resenting everyone.",
+        "Picking a fight out of ego when a calm, proven plan would earn trust."
+      ]
+    },
+    {
+      "id": "procrastination",
+      "title_en": "Procrastination & Avoidance",
+      "title_hi": "काम टालना और आलस्य",
+      "themes": ["laziness", "fear", "discipline", "duty"],
+      "whats_really_happening": "You are not lazy—you are avoiding the discomfort of starting imperfectly or facing a task that feels heavy.",
+      "gita_idea": "Honest action is always superior to idle avoidance (3.8), and steady practice tames a restless mind (6.35).",
+      "what_is_right": "Shrink the first step until it feels too small to avoid, and begin right now.",
+      "practical_steps": [
+        "Open the file or book and commit to just 10 minutes—give yourself permission to stop after 10.",
+        "Break the dreaded task into 3 ugly, tiny sub-steps and finish only step one.",
+        "Remove the #1 escape hatch (phone, tabs, bed) before starting."
+      ],
+      "mistakes_to_avoid": [
+        "Waiting for Monday, a fresh month, or the 'right mood.'",
+        "Planning a perfect 5-hour schedule instead of doing 15 real minutes now."
+      ]
+    },
+    {
+      "id": "grief",
+      "title_en": "Grief & Deep Loss",
+      "title_hi": "गहरा दुख और बिछोह",
+      "themes": ["grief", "death", "attachment", "patience"],
+      "whats_really_happening": "A real loss has left a heavy silence, and trying to rush yourself into 'being positive' only feels hollow.",
+      "gita_idea": "Change and parting are woven into mortal life (2.14), yet love and deeper truth are never wasted, and heavy guilt or despair need not crush you (18.66).",
+      "what_is_right": "Allow yourself to grieve gently without isolating yourself or abandoning basic care.",
+      "practical_steps": [
+        "Give yourself permission to feel sad today without forcing fake cheerfulness.",
+        "Keep one small daily anchor: a warm meal, fresh air, and talking to someone who cares.",
+        "Honor what you loved by carrying one good habit or kindness forward."
+      ],
+      "mistakes_to_avoid": [
+        "Numbing pain with isolation or endless distraction.",
+        "Expecting grief to vanish on a neat schedule."
+      ]
+    },
+    {
+      "id": "low_confidence",
+      "title_en": "Low Confidence & Self-Criticism",
+      "title_hi": "कम आत्मविश्वास और खुद को कम आंकना",
+      "themes": ["doubt", "comparison", "failure", "motivation"],
+      "whats_really_happening": "You talk to yourself harsher than you would ever talk to a friend, and expect confidence to magically arrive before competence.",
+      "gita_idea": "Raise yourself by your own effort and do not degrade yourself (6.5); quiet fearlessness grows through steady character (16.1).",
+      "what_is_right": "Stop waiting to feel fearless; build quiet self-trust by keeping small daily promises.",
+      "practical_steps": [
+        "Notice one self-insulting thought today and replace it with a factual, fair observation.",
+        "Pick one small skill or task and practice it daily for 20 minutes for two weeks.",
+        "Keep a simple written record of 3 things you actually followed through on each week."
+      ],
+      "mistakes_to_avoid": [
+        "Using self-criticism as fake motivation—it only drains energy.",
+        "Hiding your work until it is flawless."
       ]
     }
   ]
