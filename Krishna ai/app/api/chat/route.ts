@@ -1,5 +1,6 @@
 import {
   buildClarifySystemPrompt,
+  buildCrisisSystemPrompt,
   buildKrishnaSystemPrompt,
   type Language,
   type UserProfile,
@@ -215,14 +216,16 @@ export async function POST(req: Request): Promise<Response> {
   let temperature = 0.6;
   let allowedVerseKeys: Set<string> = new Set();
 
-  if (phase === "clarify") {
+  if (isCrisis) {
+    systemPrompt = buildCrisisSystemPrompt(language);
+    maxTokens = 160;
+    temperature = 0.4;
+  } else if (phase === "clarify") {
     systemPrompt = buildClarifySystemPrompt(language, profile);
     maxTokens = 160;
     temperature = 0.5;
   } else {
-    const retrieved = isCrisis
-      ? { characterBrief: "", knowledgeBlock: "", verses: [] }
-      : retrieveKnowledge(messages, language);
+    const retrieved = retrieveKnowledge(messages, language);
     allowedVerseKeys = new Set(
       retrieved.verses.map((v) => `${v.chapter}:${v.verse}`)
     );

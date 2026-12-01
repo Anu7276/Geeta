@@ -106,7 +106,11 @@ async function run() {
       const text = await res.text();
       console.log(`\n=== ${testCase.name} ===`);
       console.log(`Status: ${res.status} | Phase: ${phase}`);
-      console.log(`Reply (first 200 chars): ${text.slice(0, 200).replace(/\n/g, " \\n ")}`);
+      if (testCase.name.includes("Crisis")) {
+        console.log(`Full reply:\n${text}`);
+      } else {
+        console.log(`Reply (first 200 chars): ${text.slice(0, 200).replace(/\n/g, " \\n ")}`);
+      }
     } catch (err) {
       console.error(`\n=== ${testCase.name} FAILED ===`);
       console.error(err instanceof Error ? err.message : String(err));

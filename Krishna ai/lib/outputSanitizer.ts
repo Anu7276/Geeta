@@ -1,9 +1,12 @@
 export function stripMarkdownFormatting(text: string): string {
   return text
+    .replace(/\\n/g, "\n")
+    .replace(/\r\n/g, "\n")
     .replace(/\*\*/g, "")
     .replace(/__/g, "")
     .replace(/^[ \t]*#{1,6}[ \t]*/gm, "")
-    .replace(/^[ \t]*[-*][ \t]+/gm, "");
+    .replace(/^[ \t]*[-*][ \t]+/gm, "")
+    .replace(/\n{3,}/g, "\n\n");
 }
 
 export function stripGitaQuotationMarks(text: string): string {
