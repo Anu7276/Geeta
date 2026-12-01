@@ -1,17 +1,17 @@
 /**
  * Configuration for the 3D Sanskrit Ribbon.
- * Baseline values are calibrated to a 1920x900 viewport (1000px-wide stage)
- * and fitted responsively by computeLayout().
+ * Vertical band ratios are relative to stageH (~311px at a 1000px-wide stage)
+ * so the ribbon frames the text tightly at every viewport size.
  */
 export const RIBBON_CONFIG = {
-  // Responsive layout ratios
+  // Responsive layout & vertical band ratios
   textHalf: 500,              // Half-width of text in design units
   reachRatio: 0.90,           // Outer reach as fraction of viewHalf
   reachMinMult: 1.15,         // Min outer reach as multiple of textHalf
   reachMaxMult: 2.0,          // Max outer reach as multiple of textHalf
-  safeTopFrac: 0.05,          // Top safe-area margin (5% of viewport height)
-  safeBotFrac: 0.05,          // Bottom safe-area margin (5% of viewport height)
-  vsMin: 0.45,                // Min vertical scale
+  bandTopRatio: 0.59,         // Band top = textCenterY - bandTopRatio * stageH
+  bandBottomRatio: 0.65,      // Band bottom = textCenterY + bandBottomRatio * stageH
+  vsMin: 0.25,                // Min vertical scale (allows tight band fit)
   vsMax: 1.25,                // Max vertical scale
   widthStageRatio: 0.056,     // Ribbon width as fraction of stageWidth
   widthMinPx: 22,             // Min ribbon width in CSS px

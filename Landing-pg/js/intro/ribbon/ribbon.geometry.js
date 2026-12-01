@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { RIBBON_CONFIG } from "./ribbon.config.js";
 
 const DEG2RAD = Math.PI / 180;
+const RAD2DEG = 180 / Math.PI;
 
 function clamp(v, min, max) {
   return Math.min(Math.max(v, min), max);
@@ -18,8 +19,6 @@ function lerp(a, b, t) {
 
 /**
  * Builds the combined rotation matrix: Rx(tilt) -> Rz(roll) -> Ry(yaw).
- * @param {Object} cfg
- * @returns {THREE.Matrix4}
  */
 function buildHelixRotation(cfg) {
   const mTilt = new THREE.Matrix4().makeRotationX(cfg.tiltDeg * DEG2RAD);
@@ -44,6 +43,20 @@ function evalCoilPoint(u, loops, theta0, reachX, pitch, ry, rz, centerOffsetY, r
 }
 
 /**
+ * Builds the PerspectiveCamera matching the final-pose (settle=1) render camera.
+ */
+function makeFinalCamera(viewportW, viewportH, fovDeg) {
+  const halfFovRad = THREE.MathUtils.degToRad(fovDeg * 0.5);
+  const dist = (viewportH * 0.5) / Math.tan(halfFovRad);
+  const cam = new THREE.PerspectiveCamera(fovDeg, viewportW / viewportH, 10, dist + 4000);
+  cam.position.set(0, 0, dist);
+  cam.lookAt(0, 0, 0);
+  cam.updateMatrixWorld();
+  cam.updateProjectionMatrix();
+  return cam;
+}
+
+/**
  * Projects coil samples (including ±halfWidth along the band frame B)
  * through the real PerspectiveCamera and returns screen-space bounding box in CSS px.
  */
@@ -61,22 +74,11 @@ function measureCoilScreenBbox({
   centerOffsetY,
   halfWidthDesign,
   rotMat,
-  camDist,
-  fovDeg,
-  yawOffsetDeg = 0,
-  pitchScale = 1,
-  radiusScale = 1,
+  cam,
   cfg,
 }) {
-  const cam = new THREE.PerspectiveCamera(fovDeg, viewportW / viewportH, 10, camDist + 4000);
-  const yawRad = yawOffsetDeg * DEG2RAD;
-  cam.position.set(Math.sin(yawRad) * camDist, 0, Math.cos(yawRad) * camDist);
-  cam.lookAt(0, 0, 0);
-  cam.updateMatrixWorld();
-  cam.updateProjectionMatrix();
-
   const axis = new THREE.Vector3(1, 0, 0).applyMatrix4(rotMat).normalize();
-  const N = 160;
+  const N = 180;
   const pts = [];
   for (let i = 0; i < N; i++) {
     const p = new THREE.Vector3();
@@ -86,13 +88,12 @@ function measureCoilScreenBbox({
       cfg.theta0,
       reachX,
       pitch,
-      ry * radiusScale,
-      rz * radiusScale,
+      ry,
+      rz,
       centerOffsetY,
       rotMat,
       p
     );
-    p.x *= pitchScale;
     pts.push(p);
   }
 
@@ -131,21 +132,15 @@ function measureCoilScreenBbox({
 }
 
 /**
- * Pure responsive layout calculator with measured perspective vertical fit.
+ * Pure responsive layout calculator with measured perspective vertical band fit.
  * Solves vertical scale (vs) and centerOffsetY so the final-pose coil bbox
- * lies strictly inside [safeTopFrac, 1 - safeBotFrac] of viewport height.
- *
- * @param {number} viewportW
- * @param {number} viewportH
- * @param {{ width: number, height: number, left?: number, top?: number }} stageRect
- * @param {Object} [config=RIBBON_CONFIG]
- * @param {{ left?: number, top?: number }} [parentRect]
- * @returns {Object}
+ * fills [textCenterY - bandTopRatio*stageH, textCenterY + bandBottomRatio*stageH].
  */
 export function computeLayout(viewportW, viewportH, stageRect, config = RIBBON_CONFIG, parentRect = null) {
   const vw = Math.max(1, viewportW);
   const vh = Math.max(1, viewportH);
   const stageW = Math.max(1, stageRect?.width || 1000);
+  const stageH = Math.max(1, stageRect?.height || stageW * (1942 / 6237));
   const s = stageW / 1000;
   const textHalf = config.textHalf;
   const viewHalf = (vw * 0.5) / s;
@@ -169,19 +164,19 @@ export function computeLayout(viewportW, viewportH, stageRect, config = RIBBON_C
     ? stageRect.left + stageW * 0.5 - ((parentRect.left || 0) + vw * 0.5)
     : 0;
   const dy = parentRect && stageRect?.top !== undefined
-    ? stageRect.top + (stageRect.height || 0) * 0.5 - ((parentRect.top || 0) + vh * 0.5)
+    ? stageRect.top + stageH * 0.5 - ((parentRect.top || 0) + vh * 0.5)
     : 0;
 
-  const halfFovRad = THREE.MathUtils.degToRad(config.fovDeg * 0.5);
-  const baseCamDist = (vh * 0.5) / Math.tan(halfFovRad);
+  const textCenterY = vh * 0.5 + dy;
+  const bandTopPx = Math.max(2, textCenterY - config.bandTopRatio * stageH);
+  const bandBottomPx = Math.min(vh - 2, textCenterY + config.bandBottomRatio * stageH);
+  const bandHeightPx = Math.max(10, bandBottomPx - bandTopPx);
+  const bandCenterY = 0.5 * (bandTopPx + bandBottomPx);
+
+  const cam = makeFinalCamera(vw, vh, config.fovDeg);
   const rotMat = buildHelixRotation(config);
 
-  const safeTop = vh * config.safeTopFrac;
-  const safeBot = vh * (1 - config.safeBotFrac);
-  const safeHeight = safeBot - safeTop;
-  const safeCenterY = 0.5 * (safeTop + safeBot);
-
-  // Pass 1: measure coil height at vs=1.0, offset=0
+  // Pass 1: measure coil span at vs=1.0, offset=0
   const m0 = measureCoilScreenBbox({
     viewportW: vw,
     viewportH: vh,
@@ -196,65 +191,18 @@ export function computeLayout(viewportW, viewportH, stageRect, config = RIBBON_C
     centerOffsetY: 0,
     halfWidthDesign: halfW,
     rotMat,
-    camDist: baseCamDist,
-    fovDeg: config.fovDeg,
+    cam,
     cfg: config,
   });
 
-  const bandPadPx = widthPx;
-  const coilSpan0 = Math.max(1, m0.maxY - m0.minY - bandPadPx);
-  const targetSpan = Math.max(1, safeHeight - bandPadPx);
+  const coilSpan0 = Math.max(1, m0.maxY - m0.minY - widthPx);
+  const targetSpan = Math.max(1, bandHeightPx - widthPx);
   let vs = clamp(targetSpan / coilSpan0, config.vsMin, config.vsMax);
 
-  // Pass 2: measure at solved vs to compute exact vertical shift
-  const m1 = measureCoilScreenBbox({
-    viewportW: vw,
-    viewportH: vh,
-    s,
-    dx,
-    dy,
-    loops,
-    reachX,
-    pitch,
-    ry: config.ry * vs,
-    rz: config.rz * vs,
-    centerOffsetY: 0,
-    halfWidthDesign: halfW,
-    rotMat,
-    camDist: baseCamDist,
-    fovDeg: config.fovDeg,
-    cfg: config,
-  });
-
-  const curCenterY = 0.5 * (m1.minY + m1.maxY);
-  const shiftScreenY = safeCenterY - curCenterY;
-  const centerOffsetY = -shiftScreenY / s;
-
-  // Pass 3: verify final pose & check transient (settle=0)
-  let finalBbox = measureCoilScreenBbox({
-    viewportW: vw,
-    viewportH: vh,
-    s,
-    dx,
-    dy,
-    loops,
-    reachX,
-    pitch,
-    ry: config.ry * vs,
-    rz: config.rz * vs,
-    centerOffsetY,
-    halfWidthDesign: halfW,
-    rotMat,
-    camDist: baseCamDist,
-    fovDeg: config.fovDeg,
-    cfg: config,
-  });
-
-  // Ensure final bbox strictly fits inside [safeTop, safeBot]
-  if (finalBbox.minY < safeTop || finalBbox.maxY > safeBot) {
-    const overH = Math.max(1, finalBbox.maxY - finalBbox.minY);
-    const shrink = (safeHeight / overH) * 0.98;
-    vs = clamp(vs * shrink, config.vsMin, config.vsMax);
+  // Pass 2: iterative refinement (2 steps) for vs and centerOffsetY to fill band within ±3%
+  let centerOffsetY = 0;
+  let finalBbox = m0;
+  for (let iter = 0; iter < 3; iter++) {
     finalBbox = measureCoilScreenBbox({
       viewportW: vw,
       viewportH: vh,
@@ -269,22 +217,49 @@ export function computeLayout(viewportW, viewportH, stageRect, config = RIBBON_C
       centerOffsetY,
       halfWidthDesign: halfW,
       rotMat,
-      camDist: baseCamDist,
-      fovDeg: config.fovDeg,
+      cam,
       cfg: config,
     });
+
+    const curH = Math.max(1, finalBbox.maxY - finalBbox.minY);
+    const curCenter = 0.5 * (finalBbox.minY + finalBbox.maxY);
+    centerOffsetY += -(bandCenterY - curCenter) / s;
+
+    const spanErr = (bandHeightPx - widthPx) / Math.max(1, curH - widthPx);
+    vs = clamp(vs * spanErr, config.vsMin, config.vsMax);
   }
+
+  finalBbox = measureCoilScreenBbox({
+    viewportW: vw,
+    viewportH: vh,
+    s,
+    dx,
+    dy,
+    loops,
+    reachX,
+    pitch,
+    ry: config.ry * vs,
+    rz: config.rz * vs,
+    centerOffsetY,
+    halfWidthDesign: halfW,
+    rotMat,
+    cam,
+    cfg: config,
+  });
 
   const ry = config.ry * vs;
   const rz = config.rz * vs;
-  const topMarginPx = finalBbox.minY;
-  const bottomMarginPx = vh - finalBbox.maxY;
+  const topMarginPx = finalBbox.minY - bandTopPx;
+  const bottomMarginPx = bandBottomPx - finalBbox.maxY;
 
   return {
     viewportW: vw,
     viewportH: vh,
     stageW,
+    stageH,
     s,
+    dx,
+    dy,
     viewHalf,
     loops,
     reachX,
@@ -297,6 +272,9 @@ export function computeLayout(viewportW, viewportH, stageRect, config = RIBBON_C
     widthDesign,
     leadInStartX,
     leadOutEndX,
+    bandTopPx,
+    bandBottomPx,
+    bandHeightPx,
     measuredBbox: {
       minX: finalBbox.minX,
       maxX: finalBbox.maxX,
@@ -304,16 +282,15 @@ export function computeLayout(viewportW, viewportH, stageRect, config = RIBBON_C
       maxY: finalBbox.maxY,
       topMarginPx,
       bottomMarginPx,
-      topMarginPct: (topMarginPx / vh) * 100,
-      bottomMarginPct: (bottomMarginPx / vh) * 100,
+      topMarginPct: (topMarginPx / bandHeightPx) * 100,
+      bottomMarginPct: (bottomMarginPx / bandHeightPx) * 100,
     },
   };
 }
 
 /**
  * Manages the custom BufferGeometry for the 3D helical Sanskrit ribbon,
- * including C1-continuous lead-in and lead-out segments, stable coil-axis frames,
- * arc-length UVs, and zero-allocation in-place vertex updates.
+ * including per-sample screen-space orientation (aFlip) and switching masks (aMask).
  */
 export class RibbonGeometry {
   constructor(config) {
@@ -321,6 +298,8 @@ export class RibbonGeometry {
     this.geometry = new THREE.BufferGeometry();
     this.sampleCount = 0;
     this.totalArcLength = 0;
+    this.avgStrandAngleDeg = 0;
+    this.switchingPointCount = 0;
 
     this.basePos = null;
     this.baseB = null;
@@ -330,6 +309,8 @@ export class RibbonGeometry {
     this.uvAttr = null;
     this.arcAttr = null;
     this.widthDirAttr = null;
+    this.flipAttr = null;
+    this.maskAttr = null;
 
     this._frameOut = {
       headS: 0,
@@ -368,6 +349,8 @@ export class RibbonGeometry {
       const widthDirs = new Float32Array(vertCount * 3);
       const uvs = new Float32Array(vertCount * 2);
       const arcs = new Float32Array(vertCount);
+      const flips = new Float32Array(vertCount * 2);
+      const masks = new Float32Array(vertCount);
 
       const indexCount = (totalSamples - 1) * 6;
       const indices = new Uint16Array(indexCount);
@@ -391,11 +374,15 @@ export class RibbonGeometry {
       this.widthDirAttr.setUsage(THREE.DynamicDrawUsage);
       this.uvAttr = new THREE.BufferAttribute(uvs, 2);
       this.arcAttr = new THREE.BufferAttribute(arcs, 1);
+      this.flipAttr = new THREE.BufferAttribute(flips, 2);
+      this.maskAttr = new THREE.BufferAttribute(masks, 1);
 
       this.geometry.setAttribute("position", this.posAttr);
       this.geometry.setAttribute("aWidthDir", this.widthDirAttr);
       this.geometry.setAttribute("uv", this.uvAttr);
       this.geometry.setAttribute("aArc", this.arcAttr);
+      this.geometry.setAttribute("aFlip", this.flipAttr);
+      this.geometry.setAttribute("aMask", this.maskAttr);
       this.geometry.setIndex(new THREE.BufferAttribute(indices, 1));
     }
 
@@ -416,7 +403,7 @@ export class RibbonGeometry {
     evalCoilPoint(1 - 1e-4, cfg.loops, cfg.theta0, reachX, pitch, cfg.ry, cfg.rz, centerOffsetY, rotMat, p1Eps);
     const t1 = p1.clone().sub(p1Eps).normalize();
 
-    // 1b. Lead-in Hermite (beyond left edge -> p0)
+    // 1b. Lead-in Hermite
     const leadInX = cfg.leadInStartX ?? -1150;
     const pIn = new THREE.Vector3(leadInX, p0.y + 30, p0.z - 60);
     const chordIn = Math.max(200, p0.distanceTo(pIn));
@@ -453,7 +440,7 @@ export class RibbonGeometry {
       this.basePos[idx + 2] = tmp.z;
     }
 
-    // 1d. Symmetric lead-out Hermite (p1 -> beyond right edge)
+    // 1d. Symmetric lead-out Hermite
     const leadOutX = cfg.leadOutEndX ?? 1150;
     const pOut = new THREE.Vector3(leadOutX, p1.y - 25, p1.z + 40);
     const chordOut = Math.max(200, pOut.distanceTo(p1));
@@ -536,13 +523,124 @@ export class RibbonGeometry {
       this.baseN[i * 3 + 2] = normal.z;
     }
 
+    // 4. Per-sample screen-space orientation (aFlip) & switching masks (aMask) from final pose
+    const vw = cfg.viewportW || 1920;
+    const vh = cfg.viewportH || 900;
+    const scaleS = cfg.s || 1;
+    const offsetX = cfg.dx || 0;
+    const offsetY = cfg.dy || 0;
+    const cam = makeFinalCamera(vw, vh, cfg.fovDeg);
+
+    const projCenter = new THREE.Vector3();
+    const projNext = new THREE.Vector3();
+    const projB = new THREE.Vector3();
+    const halfW = (cfg.widthDesign ?? cfg.width) * 0.5;
+
+    const suArr = new Int8Array(totalSamples);
+    const svArr = new Int8Array(totalSamples);
+    let prevSu = 1;
+    let prevSignC = 1;
+    let angleSum = 0;
+    let angleCount = 0;
+
+    for (let i = 0; i < totalSamples; i++) {
+      const iPrev = Math.max(0, i - 1);
+      const iNext = Math.min(totalSamples - 1, i + 1);
+
+      projCenter.set(
+        this.basePos[iPrev * 3] * scaleS + offsetX,
+        this.basePos[iPrev * 3 + 1] * scaleS - offsetY,
+        this.basePos[iPrev * 3 + 2] * scaleS
+      ).project(cam);
+
+      projNext.set(
+        this.basePos[iNext * 3] * scaleS + offsetX,
+        this.basePos[iNext * 3 + 1] * scaleS - offsetY,
+        this.basePos[iNext * 3 + 2] * scaleS
+      ).project(cam);
+
+      // True CSS px proportions with +X right, +Y UP
+      let tx = (projNext.x - projCenter.x) * (vw * 0.5);
+      let ty = (projNext.y - projCenter.y) * (vh * 0.5);
+      const tLen = Math.hypot(tx, ty) || 1;
+      tx /= tLen;
+      ty /= tLen;
+
+      if (i >= leadInSamples && i < outOffset) {
+        angleSum += Math.atan2(Math.abs(ty), Math.abs(tx)) * RAD2DEG;
+        angleCount++;
+      }
+
+      projCenter.set(
+        this.basePos[i * 3] * scaleS + offsetX,
+        this.basePos[i * 3 + 1] * scaleS - offsetY,
+        this.basePos[i * 3 + 2] * scaleS
+      ).project(cam);
+
+      projB.set(
+        (this.basePos[i * 3] + this.baseB[i * 3] * halfW) * scaleS + offsetX,
+        (this.basePos[i * 3 + 1] + this.baseB[i * 3 + 1] * halfW) * scaleS - offsetY,
+        (this.basePos[i * 3 + 2] + this.baseB[i * 3 + 2] * halfW) * scaleS
+      ).project(cam);
+
+      let bx = (projB.x - projCenter.x) * (vw * 0.5);
+      let by = (projB.y - projCenter.y) * (vh * 0.5);
+      const bLen = Math.hypot(bx, by) || 1;
+      bx /= bLen;
+      by /= bLen;
+
+      const c = tx * by - ty * bx;
+      // Hysteresis near turns/silhouette
+      const su = Math.abs(tx) > 0.04 ? (tx >= 0 ? 1 : -1) : prevSu;
+      const signC = Math.abs(c) > 0.04 ? (c >= 0 ? 1 : -1) : prevSignC;
+      const sv = su * signC;
+
+      suArr[i] = su;
+      svArr[i] = sv;
+      prevSu = su;
+      prevSignC = signC;
+    }
+
+    this.avgStrandAngleDeg = angleCount > 0 ? angleSum / angleCount : 0;
+
+    // Collect switching point arc lengths
+    const switchArcs = [];
+    for (let i = 1; i < totalSamples; i++) {
+      if (suArr[i] !== suArr[i - 1] || svArr[i] !== svArr[i - 1]) {
+        switchArcs.push(0.5 * (this.arcLen[i] + this.arcLen[i - 1]));
+      }
+    }
+    this.switchingPointCount = switchArcs.length;
+
+    const flipArr = this.flipAttr.array;
+    const maskArr = this.maskAttr.array;
+    const fadeRadius = Math.max(1, cfg.widthDesign ?? cfg.width);
+
+    for (let i = 0; i < totalSamples; i++) {
+      const fu = suArr[i] < 0 ? 1.0 : 0.0;
+      const fv = svArr[i] < 0 ? 1.0 : 0.0;
+      const fIdx = i * 4;
+      flipArr[fIdx] = fu;
+      flipArr[fIdx + 1] = fv;
+      flipArr[fIdx + 2] = fu;
+      flipArr[fIdx + 3] = fv;
+
+      let minDist = Infinity;
+      const sCur = this.arcLen[i];
+      for (let k = 0; k < switchArcs.length; k++) {
+        const d = Math.abs(sCur - switchArcs[k]);
+        if (d < minDist) minDist = d;
+      }
+      const m = switchArcs.length > 0 ? smoothstep(fadeRadius * 0.08, fadeRadius * 1.08, minDist) : 1.0;
+      maskArr[i * 2] = m;
+      maskArr[i * 2 + 1] = m;
+    }
+
+    this.flipAttr.needsUpdate = true;
+    this.maskAttr.needsUpdate = true;
     this.geometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0, 0), 4000);
   }
 
-  /**
-   * Updates vertex positions in place with full band width behind the head
-   * and a smooth tapered point at the leading tip (over tipTaperFrac * width).
-   */
   update({ head, settle, idleTime, idleEnabled }) {
     const cfg = this.config;
     const totalArc = this.totalArcLength;
