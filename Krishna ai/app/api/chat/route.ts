@@ -1,9 +1,11 @@
 import {
+  buildClarifySystemPrompt,
   buildKrishnaSystemPrompt,
   type Language,
   type UserProfile,
 } from "@/lib/krishnaPrompt";
 import { retrieveKnowledge } from "@/lib/knowledge";
+import { determinePhase } from "@/lib/phase";
 import {
   createKrishnaStream,
   getGeminiModel,
@@ -206,18 +208,48 @@ export async function POST(req: Request): Promise<Response> {
   }
 
   const { messages, language, profile } = validation.data;
-  const retrieved = retrieveKnowledge(messages, language);
-  const systemPrompt = buildKrishnaSystemPrompt(language, profile, {
-    characterBrief: retrieved.characterBrief,
-    knowledgeBlock: retrieved.knowledgeBlock,
+  const { phase, isCrisis, reason } = determinePhase(messages);
+
+  let systemPrompt: string;
+  let maxTokens = 600;
+  let temperature = 0.6;
+  let allowedVerseKeys: Set<string> = new Set();
+
+  if (phase === "clarify") {
+    systemPrompt = buildClarifySystemPrompt(language, profile);
+    maxTokens = 160;
+    temperature = 0.5;
+  } else {
+    const retrieved = isCrisis
+      ? { characterBrief: "", knowledgeBlock: "", verses: [] }
+      : retrieveKnowledge(messages, language);
+    allowedVerseKeys = new Set(
+      retrieved.verses.map((v) => `${v.chapter}:${v.verse}`)
+    );
+    systemPrompt = buildKrishnaSystemPrompt(language, profile, {
+      characterBrief: retrieved.characterBrief,
+      knowledgeBlock: retrieved.knowledgeBlock,
+    });
+    maxTokens = 600;
+    temperature = 0.6;
+  }
+
+  console.info(`[api/chat] Phase=${phase} (${reason}) crisis=${isCrisis}`);
+  const stream = createKrishnaStream({
+    messages,
+    language,
+    systemPrompt,
+    maxTokens,
+    temperature,
+    allowedVerseKeys,
   });
-  const stream = createKrishnaStream({ messages, language, systemPrompt });
 
   return new Response(stream, {
     status: 200,
     headers: {
       "Content-Type": "text/plain; charset=utf-8",
       "Cache-Control": "no-cache, no-transform",
+      "X-Krishna-Phase": phase,
     },
   });
 }

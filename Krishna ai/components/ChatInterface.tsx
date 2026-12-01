@@ -6,6 +6,7 @@ import gsap from "gsap";
 import { useGSAP } from "@gsap/react";
 import { Check, Copy, Send, Trash2, User, X } from "lucide-react";
 import { useVoice } from "@/lib/voice";
+import { stripMarkdownFormatting } from "@/lib/outputSanitizer";
 
 gsap.registerPlugin(useGSAP);
 
@@ -42,7 +43,8 @@ const MAX_MESSAGES = 20;
 const MAX_CONTEXT_MESSAGES = 10;
 
 function renderMessageContent(content: string) {
-  const blocks = content.split(/\n{2,}/);
+  const cleaned = stripMarkdownFormatting(content);
+  const blocks = cleaned.split(/\n{2,}/);
   return (
     <div className="space-y-2.5 leading-relaxed">
       {blocks.map((block, bIdx) => {

@@ -204,6 +204,17 @@ try {
   // Will retry on request if invoked during static build edge cases
 }
 
+export function getMeaningReadyVerseKeys(): Set<string> {
+  const store = loadStore();
+  const keys = new Set<string>();
+  for (const v of store.verses) {
+    if (v.meaning_ready) {
+      keys.add(`${v.chapter}:${v.verse}`);
+    }
+  }
+  return keys;
+}
+
 export function isVagueUserContext(userMessages: string[]): boolean {
   const combined = userMessages.join(" ").trim().toLowerCase();
   if (!combined) return true;

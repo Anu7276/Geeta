@@ -1,0 +1,110 @@
+export type ConversationPhase = "clarify" | "guide";
+
+export interface PhaseMessage {
+  role: "user" | "assistant";
+  content: string;
+}
+
+const DIRECT_ADVICE_PATTERNS = [
+  /\bwhat should i do\b/i,
+  /\bwhat do i do\b/i,
+  /\btell me what to do\b/i,
+  /\bgive me advice\b/i,
+  /\bgive me steps\b/i,
+  /\bhow do i fix\b/i,
+  /\bhow can i stop\b/i,
+  /\bkya karu\b/i,
+  /\bkya karun\b/i,
+  /\bkya karna chahiye\b/i,
+  /क्या करूँ/,
+  /क्या करूं/,
+  /क्या करना चाहिए/,
+  /उपाय बता/,
+  /सलाह दो/,
+];
+
+const CRISIS_PATTERNS = [
+  /\bsuicide\b/i,
+  /\bself[- ]?harm\b/i,
+  /\bkill myself\b/i,
+  /\b(end|ending) my life\b/i,
+  /\bwant to die\b/i,
+  /\bhurt myself\b/i,
+  /\babuse\b/i,
+  /\bin danger\b/i,
+  /आत्महत्या/,
+  /मरना चाहता/,
+  /मरना चाहती/,
+  /जान दे/,
+];
+
+const DETAIL_MARKERS = [
+  /\bsince\b/i,
+  /\bfor \d+/i,
+  /\b(days|weeks|months|years)\b/i,
+  /\bi feel\b/i,
+  /\bi want\b/i,
+  /\bbecause\b/i,
+  /\bmere\b/i,
+  /\bmahine\b/i,
+  /\bsaal\b/i,
+  /\bhafte\b/i,
+  /महीने/,
+  /साल/,
+  /हफ्ते/,
+  /चाहता/,
+  /चाहती/,
+  /लगता/,
+];
+
+export function isCrisisMessage(text: string): boolean {
+  return CRISIS_PATTERNS.some((re) => re.test(text));
+}
+
+export function determinePhase(messages: PhaseMessage[]): {
+  phase: ConversationPhase;
+  isCrisis: boolean;
+  reason: string;
+} {
+  const userMessages = messages.filter((m) => m.role === "user");
+  const lastUserText = userMessages[userMessages.length - 1]?.content ?? "";
+
+  if (isCrisisMessage(lastUserText)) {
+    return { phase: "guide", isCrisis: true, reason: "crisis_safety" };
+  }
+
+  if (DIRECT_ADVICE_PATTERNS.some((re) => re.test(lastUserText))) {
+    return { phase: "guide", isCrisis: false, reason: "direct_advice_request" };
+  }
+
+  // First message with substantial details (duration, feelings, and wants)
+  if (userMessages.length === 1) {
+    const wordCount = lastUserText.trim().split(/\s+/).filter(Boolean).length;
+    const detailHits = DETAIL_MARKERS.filter((re) => re.test(lastUserText)).length;
+    if (wordCount >= 18 && detailHits >= 2) {
+      return { phase: "guide", isCrisis: false, reason: "detailed_first_message" };
+    }
+    return { phase: "clarify", isCrisis: false, reason: "single_user_message" };
+  }
+
+  // Check if Krishna asked a question earlier and the user has replied after it
+  let askedQuestion = false;
+  let answeredAfterQuestion = false;
+  for (const msg of messages) {
+    if (msg.role === "assistant" && msg.content.includes("?")) {
+      askedQuestion = true;
+    } else if (msg.role === "user" && askedQuestion) {
+      answeredAfterQuestion = true;
+    }
+  }
+
+  if (!answeredAfterQuestion) {
+    return {
+      phase: "clarify",
+      isCrisis: false,
+      reason: "user_has_not_answered_question",
+    };
+  }
+
+  return { phase: "guide", isCrisis: false, reason: "clarified_ready_for_guide" };
+}

@@ -1,6 +1,11 @@
 import { ApiError, GoogleGenAI } from "@google/genai";
 import Groq from "groq-sdk";
+import { getMeaningReadyVerseKeys } from "./knowledge";
 import type { Language } from "./krishnaPrompt";
+import {
+  stripMarkdownFormatting,
+  verifyAndCleanVerseCitations,
+} from "./outputSanitizer";
 
 export interface ChatMessage {
   role: "user" | "assistant";
@@ -11,6 +16,9 @@ export interface StreamKrishnaOptions {
   messages: ChatMessage[];
   language: Language;
   systemPrompt: string;
+  maxTokens?: number;
+  temperature?: number;
+  allowedVerseKeys?: Set<string>;
 }
 
 export type ProviderName = "groq" | "gemini";
@@ -141,6 +149,8 @@ function getProviderOrder(language: Language): [ProviderName, ProviderName] {
 async function streamFromGroq(
   messages: ChatMessage[],
   systemPrompt: string,
+  maxTokens: number,
+  temperature: number,
   signal: AbortSignal,
   onToken: (text: string) => void
 ): Promise<boolean> {
@@ -166,8 +176,8 @@ async function streamFromGroq(
           content: m.content,
         })),
       ],
-      max_tokens: 600,
-      temperature: 0.7,
+      max_tokens: maxTokens,
+      temperature,
       ...(model.includes("gpt-oss") ? { reasoning_effort: "low" as const } : {}),
       stream: true,
     },
@@ -193,6 +203,8 @@ async function streamFromGroq(
 async function streamFromGemini(
   messages: ChatMessage[],
   systemPrompt: string,
+  maxTokens: number,
+  temperature: number,
   signal: AbortSignal,
   onToken: (text: string) => void
 ): Promise<boolean> {
@@ -217,8 +229,8 @@ async function streamFromGemini(
     contents,
     config: {
       systemInstruction: systemPrompt,
-      maxOutputTokens: 600,
-      temperature: 0.7,
+      maxOutputTokens: maxTokens,
+      temperature,
       ...(model.includes("2.5") ? { thinkingConfig: { thinkingBudget: 0 } } : {}),
       abortSignal: signal,
     },
@@ -249,6 +261,8 @@ async function attemptProvider(
   provider: ProviderName,
   messages: ChatMessage[],
   systemPrompt: string,
+  maxTokens: number,
+  temperature: number,
   emit: (text: string) => void
 ): Promise<
   | { ok: true }
@@ -274,9 +288,23 @@ async function attemptProvider(
 
   try {
     if (provider === "groq") {
-      await streamFromGroq(messages, systemPrompt, controller.signal, onToken);
+      await streamFromGroq(
+        messages,
+        systemPrompt,
+        maxTokens,
+        temperature,
+        controller.signal,
+        onToken
+      );
     } else {
-      await streamFromGemini(messages, systemPrompt, controller.signal, onToken);
+      await streamFromGemini(
+        messages,
+        systemPrompt,
+        maxTokens,
+        temperature,
+        controller.signal,
+        onToken
+      );
     }
     return { ok: true };
   } catch (error) {
@@ -303,6 +331,8 @@ export async function testProvider(provider: ProviderName): Promise<{
     provider,
     [{ role: "user", content: "Say hello" }],
     "Reply briefly.",
+    160,
+    0.5,
     (chunk) => {
       collected += chunk;
     }
@@ -334,17 +364,59 @@ export function createKrishnaStream({
   messages,
   language,
   systemPrompt,
+  maxTokens = 600,
+  temperature = 0.6,
+  allowedVerseKeys,
 }: StreamKrishnaOptions): ReadableStream<Uint8Array> {
   const encoder = new TextEncoder();
   const [primary, secondary] = getProviderOrder(language);
+  const meaningReadyKeys = getMeaningReadyVerseKeys();
 
   return new ReadableStream<Uint8Array>({
     async start(controller) {
       let emittedAny = false;
+      let pendingBuffer = "";
+
+      const flushSanitized = (forceAll: boolean) => {
+        if (!pendingBuffer) return;
+
+        let toProcess = "";
+        if (forceAll) {
+          toProcess = pendingBuffer;
+          pendingBuffer = "";
+        } else {
+          // Hold back up to last newline or space if near a potential citation/heading
+          const safeIdx = Math.max(
+            pendingBuffer.lastIndexOf("\n"),
+            pendingBuffer.lastIndexOf(". "),
+            pendingBuffer.lastIndexOf("। ")
+          );
+          if (safeIdx <= 0) return;
+          toProcess = pendingBuffer.slice(0, safeIdx + 1);
+          pendingBuffer = pendingBuffer.slice(safeIdx + 1);
+        }
+
+        const stripped = stripMarkdownFormatting(toProcess);
+        const { cleaned, removed } = verifyAndCleanVerseCitations(
+          stripped,
+          meaningReadyKeys,
+          allowedVerseKeys
+        );
+        if (removed.length > 0) {
+          console.warn(
+            `[llm] Removed unverified or non-retrieved verse citations: ${removed.join(", ")}`
+          );
+        }
+        if (cleaned.length > 0) {
+          emittedAny = true;
+          controller.enqueue(encoder.encode(cleaned));
+        }
+      };
+
       const emit = (text: string) => {
         if (text.length > 0) {
-          emittedAny = true;
-          controller.enqueue(encoder.encode(text));
+          pendingBuffer += text;
+          flushSanitized(false);
         }
       };
 
@@ -352,10 +424,13 @@ export function createKrishnaStream({
         primary,
         messages,
         systemPrompt,
+        maxTokens,
+        temperature,
         emit
       );
 
       if (primaryResult.ok) {
+        flushSanitized(true);
         console.info(`[llm] Stream completed using primary provider: ${primary}`);
         controller.close();
         return;
@@ -363,7 +438,8 @@ export function createKrishnaStream({
 
       logProviderFailure(primaryResult.details, "primary");
 
-      if (primaryResult.hasYielded || emittedAny) {
+      if (primaryResult.hasYielded || emittedAny || pendingBuffer.length > 0) {
+        flushSanitized(true);
         console.warn(
           `[llm] Primary provider (${primary}) interrupted after streaming started; not falling back.`
         );
@@ -379,10 +455,13 @@ export function createKrishnaStream({
         secondary,
         messages,
         systemPrompt,
+        maxTokens,
+        temperature,
         emit
       );
 
       if (secondaryResult.ok) {
+        flushSanitized(true);
         console.info(`[llm] Stream completed using fallback provider: ${secondary}`);
         controller.close();
         return;
@@ -390,7 +469,8 @@ export function createKrishnaStream({
 
       logProviderFailure(secondaryResult.details, "fallback");
 
-      if (secondaryResult.hasYielded || emittedAny) {
+      if (secondaryResult.hasYielded || emittedAny || pendingBuffer.length > 0) {
+        flushSanitized(true);
         console.warn(
           `[llm] Fallback provider (${secondary}) interrupted after streaming started.`
         );
@@ -402,7 +482,7 @@ export function createKrishnaStream({
         `[llm] Both providers (${primary}, ${secondary}) failed before first token; sending in-character fallback.`
       );
 
-      emit(getFallbackMessage(language));
+      controller.enqueue(encoder.encode(getFallbackMessage(language)));
       controller.close();
     },
   });
