@@ -15,13 +15,19 @@ function lerp(a, b, t) {
 
 const RIBBON_VERT = /* glsl */ `
   attribute float aArc;
+  attribute vec2 aFlip;
+  attribute float aMask;
   varying vec2 vUv;
   varying float vWorldZ;
   varying float vArc;
+  varying vec2 vFlip;
+  varying float vMask;
 
   void main() {
     vUv = uv;
     vArc = aArc;
+    vFlip = aFlip;
+    vMask = aMask;
     vec4 worldPos = modelMatrix * vec4(position, 1.0);
     vWorldZ = worldPos.z;
     gl_Position = projectionMatrix * viewMatrix * worldPos;
@@ -33,7 +39,6 @@ const RIBBON_FRAG = /* glsl */ `
   uniform float uHasMap;
   uniform float uSide;
   uniform float uZSoftWidth;
-  uniform float uFlipU;
   uniform float uScroll;
   uniform float uHeadS;
   uniform float uTotalArc;
@@ -49,10 +54,13 @@ const RIBBON_FRAG = /* glsl */ `
   uniform float uFarDimScale;
   uniform vec3 uDebugTint;
   uniform float uDebugMix;
+  uniform float uLaneDebug;
 
   varying vec2 vUv;
   varying float vWorldZ;
   varying float vArc;
+  varying vec2 vFlip;
+  varying float vMask;
 
   void main() {
     if (uSide < 0.0 && vWorldZ > uZSoftWidth) discard;
@@ -89,13 +97,17 @@ const RIBBON_FRAG = /* glsl */ `
       * (softEdge * 0.60 + coreEdge * 0.90) * (glintMult + tipGlow * 0.55);
     float edgeAlpha = softEdge * 0.50 + coreEdge * 0.45;
 
+    float flipU = step(0.5, vFlip.x);
+    float flipV = step(0.5, vFlip.y);
+
     vec3 texRgb = vec3(0.0);
     float texAlpha = 0.0;
     if (uHasMap > 0.5) {
-      float uTex = (uFlipU > 0.5 ? -vUv.x : vUv.x) - uScroll;
-      vec4 texel = texture2D(uMap, vec2(uTex, vUv.y));
+      float uTex = mix(vUv.x, -vUv.x, flipU) - uScroll;
+      float vTex = mix(vUv.y, 1.0 - vUv.y, flipV);
+      vec4 texel = texture2D(uMap, vec2(uTex, vTex));
       texRgb = texel.rgb * uEmissiveBoost * glintMult;
-      texAlpha = texel.a;
+      texAlpha = texel.a * vMask;
     }
 
     vec3 tipHighlight = whiteHot * tipGlow * 0.75;
@@ -105,6 +117,16 @@ const RIBBON_FRAG = /* glsl */ `
     float farFactor = smoothstep(-520.0, 60.0, vWorldZ);
     a *= mix(uFarAlphaScale, 1.0, farFactor);
     rgb *= mix(uFarDimScale, 1.0, farFactor);
+
+    if (uLaneDebug > 0.5) {
+      vec3 laneCol = vec3(0.2, 0.85, 0.45); // (0,0) identity
+      if (flipU > 0.5 && flipV < 0.5) laneCol = vec3(0.25, 0.65, 1.0); // (1,0) flipU
+      else if (flipU < 0.5 && flipV > 0.5) laneCol = vec3(1.0, 0.65, 0.2); // (0,1) flipV
+      else if (flipU > 0.5 && flipV > 0.5) laneCol = vec3(0.9, 0.3, 0.85); // (1,1) flipUV
+      if (vMask < 0.95) laneCol = mix(vec3(1.0, 0.95, 0.2), laneCol, vMask);
+      rgb = mix(rgb, laneCol, 0.55);
+      a = max(a, 0.55);
+    }
 
     if (uDebugMix > 0.0) {
       rgb = mix(rgb, uDebugTint, uDebugMix);
@@ -211,7 +233,7 @@ function createOverlayCanvas() {
   return canvas;
 }
 
-function createRibbonMaterial(cfg, sideSign, threeSide, flipU) {
+function createRibbonMaterial(cfg, sideSign, threeSide) {
   return new THREE.ShaderMaterial({
     vertexShader: RIBBON_VERT,
     fragmentShader: RIBBON_FRAG,
@@ -224,7 +246,6 @@ function createRibbonMaterial(cfg, sideSign, threeSide, flipU) {
       uHasMap: { value: 0 },
       uSide: { value: sideSign },
       uZSoftWidth: { value: cfg.zSoftWidth },
-      uFlipU: { value: flipU },
       uScroll: { value: 0 },
       uHeadS: { value: 0 },
       uTotalArc: { value: 1 },
@@ -240,6 +261,7 @@ function createRibbonMaterial(cfg, sideSign, threeSide, flipU) {
       uFarDimScale: { value: cfg.farDimScale },
       uDebugTint: { value: new THREE.Color(sideSign < 0 ? 0x3b82f6 : 0xef4444) },
       uDebugMix: { value: 0 },
+      uLaneDebug: { value: 0 },
     },
   });
 }
@@ -318,10 +340,10 @@ export function createRibbon({ stage, config = {} }) {
 
   const ribbonGeom = new RibbonGeometry(cfg);
 
-  const backMatBack = createRibbonMaterial(cfg, -1, THREE.BackSide, 1.0);
-  const backMatFront = createRibbonMaterial(cfg, -1, THREE.FrontSide, 0.0);
-  const frontMatBack = createRibbonMaterial(cfg, 1, THREE.BackSide, 1.0);
-  const frontMatFront = createRibbonMaterial(cfg, 1, THREE.FrontSide, 0.0);
+  const backMatBack = createRibbonMaterial(cfg, -1, THREE.BackSide);
+  const backMatFront = createRibbonMaterial(cfg, -1, THREE.FrontSide);
+  const frontMatBack = createRibbonMaterial(cfg, 1, THREE.BackSide);
+  const frontMatFront = createRibbonMaterial(cfg, 1, THREE.FrontSide);
   const ribbonMaterials = [backMatBack, backMatFront, frontMatBack, frontMatFront];
 
   const backHaloMat = createHaloMaterial(cfg, -1);
@@ -750,6 +772,35 @@ export function createRibbon({ stage, config = {} }) {
   applyQualityTier("high");
   resize();
 
+  let orientTestTexture = null;
+
+  function buildOrientationTestTexture(maxAnisoVal) {
+    const c = document.createElement("canvas");
+    c.width = cfg.texWidth;
+    c.height = cfg.texHeight;
+    const ctx = c.getContext("2d");
+    ctx.clearRect(0, 0, c.width, c.height);
+    ctx.fillStyle = "#fff4cf";
+    ctx.font = "bold 140px sans-serif";
+    ctx.textBaseline = "middle";
+    ctx.textAlign = "center";
+    const cy = c.height * 0.52;
+    for (let k = 0; k < 4; k++) {
+      const cx = (k + 0.5) * (c.width / 4);
+      ctx.fillText("R →", cx, cy);
+    }
+    const tex = new THREE.CanvasTexture(c);
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.ClampToEdgeWrapping;
+    tex.generateMipmaps = true;
+    tex.minFilter = THREE.LinearMipmapLinearFilter;
+    tex.magFilter = THREE.LinearFilter;
+    tex.anisotropy = Math.min(maxAnisoVal, 8);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.needsUpdate = true;
+    return tex;
+  }
+
   return {
     backCanvas,
     frontCanvas,
@@ -797,6 +848,8 @@ export function createRibbon({ stage, config = {} }) {
     getLayout() {
       return {
         ...currentLayout,
+        avgStrandAngleDeg: ribbonGeom.avgStrandAngleDeg,
+        switchingPointCount: ribbonGeom.switchingPointCount,
         tier: qualityTier,
         dpr: currentDpr,
         fps: currentFps,
@@ -829,6 +882,9 @@ export function createRibbon({ stage, config = {} }) {
       if (textureResult && textureResult.texture) {
         textureResult.texture.dispose();
       }
+      if (orientTestTexture) {
+        orientTestTexture.dispose();
+      }
 
       backRenderer.dispose();
       frontRenderer.dispose();
@@ -859,6 +915,26 @@ export function createRibbon({ stage, config = {} }) {
         ribbonMaterials[i].uniforms.uDebugMix.value = mixVal;
       }
       requestRender();
+    },
+    _setLaneDebug(enabled) {
+      const val = enabled ? 1.0 : 0.0;
+      for (let i = 0; i < ribbonMaterials.length; i++) {
+        ribbonMaterials[i].uniforms.uLaneDebug.value = val;
+      }
+      requestRender();
+    },
+    _setOrientationTest(enabled) {
+      if (enabled && !orientTestTexture) {
+        orientTestTexture = buildOrientationTestTexture(maxAniso);
+      }
+      const tex = enabled ? orientTestTexture : (textureResult && textureResult.texture);
+      if (tex) {
+        for (let i = 0; i < ribbonMaterials.length; i++) {
+          ribbonMaterials[i].uniforms.uMap.value = tex;
+          ribbonMaterials[i].uniforms.uHasMap.value = 1;
+        }
+        requestRender();
+      }
     },
   };
 }

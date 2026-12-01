@@ -140,6 +140,8 @@ const ctrlMarquee = document.getElementById("ctrl-marquee");
 const ctrlIdle = document.getElementById("ctrl-idle");
 const ctrlGlow = document.getElementById("ctrl-glow");
 const ctrlSeam = document.getElementById("ctrl-seam");
+const ctrlLanes = document.getElementById("ctrl-lanes");
+const ctrlOrientTex = document.getElementById("ctrl-orient-tex");
 const fpsEl = document.getElementById("lab-fps");
 const metricsEl = document.getElementById("lab-metrics");
 
@@ -168,7 +170,15 @@ ctrlSeam.addEventListener("change", () => {
   ribbon._setSeamDebug(ctrlSeam.checked);
 });
 
-// 7. ?debug=1 safe-area + measured bbox overlay + metrics readout
+ctrlLanes.addEventListener("change", () => {
+  ribbon._setLaneDebug(ctrlLanes.checked);
+});
+
+ctrlOrientTex.addEventListener("change", () => {
+  ribbon._setOrientationTest(ctrlOrientTex.checked);
+});
+
+// 7. ?debug=1 band lines + measured bbox overlay + metrics readout
 const isDebug = new URLSearchParams(window.location.search).has("debug");
 const debugCanvas = document.getElementById("lab-debug-canvas");
 const debugCtx = isDebug && debugCanvas ? debugCanvas.getContext("2d") : null;
@@ -183,14 +193,17 @@ function drawDebugOverlay(info) {
   }
   debugCtx.clearRect(0, 0, w, h);
 
-  // Safe area [5%, 95%]
-  const safeTop = h * RIBBON_CONFIG.safeTopFrac;
-  const safeBot = h * (1 - RIBBON_CONFIG.safeBotFrac);
+  // Target vertical band lines around the text
   debugCtx.save();
-  debugCtx.strokeStyle = "rgba(74, 222, 128, 0.75)";
+  debugCtx.strokeStyle = "rgba(250, 204, 21, 0.85)";
   debugCtx.lineWidth = 1.5;
-  debugCtx.setLineDash([6, 4]);
-  debugCtx.strokeRect(4, safeTop, w - 8, safeBot - safeTop);
+  debugCtx.setLineDash([8, 5]);
+  debugCtx.beginPath();
+  debugCtx.moveTo(0, info.bandTopPx);
+  debugCtx.lineTo(w, info.bandTopPx);
+  debugCtx.moveTo(0, info.bandBottomPx);
+  debugCtx.lineTo(w, info.bandBottomPx);
+  debugCtx.stroke();
 
   // Measured coil bbox
   const b = info.measuredBbox;
@@ -207,12 +220,13 @@ function updateReadout() {
     fpsEl.textContent = `${info.fps || 0} fps`;
     const b = info.measuredBbox;
     const marginLine = b
-      ? `margins T:${b.topMarginPx.toFixed(0)}px (${b.topMarginPct.toFixed(1)}%) B:${b.bottomMarginPx.toFixed(0)}px (${b.bottomMarginPct.toFixed(1)}%)`
+      ? `band T:${b.topMarginPx.toFixed(0)}px (${b.topMarginPct.toFixed(1)}%) B:${b.bottomMarginPx.toFixed(0)}px (${b.bottomMarginPct.toFixed(1)}%)`
       : "";
     metricsEl.textContent =
-      `viewport: ${Math.round(info.viewportW)}x${Math.round(info.viewportH)}  s: ${info.s.toFixed(3)}\n` +
+      `viewport: ${Math.round(info.viewportW)}x${Math.round(info.viewportH)}  s: ${info.s.toFixed(3)}  vs: ${info.vs.toFixed(2)}\n` +
       `reachX: ${info.reachX.toFixed(0)}  pitch: ${info.pitch.toFixed(0)}  loops: ${info.loops}\n` +
       `width: ${info.widthPx.toFixed(1)}px  DPR: ${info.dpr.toFixed(2)}  tier: ${info.tier}\n` +
+      `avgAngle: ${info.avgStrandAngleDeg.toFixed(1)}°  switches: ${info.switchingPointCount}\n` +
       `fps: ${info.fps || 0}  frame: ${info.frameMs.toFixed(2)} ms` +
       (marginLine ? `\n${marginLine}` : "");
     if (isDebug) drawDebugOverlay(info);
