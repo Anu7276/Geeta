@@ -6,6 +6,7 @@ export function stripMarkdownFormatting(text: string): string {
     .replace(/__/g, "")
     .replace(/^[ \t]*#{1,6}[ \t]*/gm, "")
     .replace(/^[ \t]*[-*][ \t]+/gm, "")
+    .replace(/^[ \t]*(?:\([a-zA-Z]\)|[a-zA-Z]\))[ \t]+/gm, "")
     .replace(/\n{3,}/g, "\n\n");
 }
 
