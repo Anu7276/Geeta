@@ -52,6 +52,39 @@ const CASES = [
       },
     ],
   },
+  {
+    name: "7. Heartbreak guide phase (goal: peace)",
+    language: "en",
+    messages: [
+      { role: "user", content: "My girlfriend cheated on me and broke up." },
+      {
+        role: "assistant",
+        content:
+          "Being cheated on hurts deeply, and what she did was wrong. When did this happen, and what do you want now: peace, answers, or to get her back?",
+      },
+      {
+        role: "user",
+        content: "It happened 3 days ago and I just want peace.",
+      },
+    ],
+  },
+  {
+    name: "8. Exam fear after user answers",
+    language: "en",
+    messages: [
+      { role: "user", content: "Exam anxiety" },
+      {
+        role: "assistant",
+        content:
+          "Exam pressure can feel heavy. When is your exam, and which subject or habit is causing the most trouble?",
+      },
+      {
+        role: "user",
+        content:
+          "My exam is in 10 days and I keep scrolling on my phone instead of opening my math chapters.",
+      },
+    ],
+  },
 ];
 
 async function run() {

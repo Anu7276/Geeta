@@ -341,6 +341,20 @@ export function retrieveKnowledge(
       score += 2.5;
     }
     const key = `${v.chapter}:${v.verse}`;
+    // For heartbreak/betrayal, prefer 2.62, 2.63, 2.14, 6.5, 2.70; do not use 12.13 for breakup self-care
+    const isHeartbreakOrBetrayal =
+      themeSet.has("heartbreak") ||
+      themeSet.has("betrayal") ||
+      topSituation?.id === "breakup" ||
+      topSituation?.id === "betrayal";
+    if (isHeartbreakOrBetrayal) {
+      if (["2:62", "2:63", "2:14", "6:5", "2:70"].includes(key)) {
+        score += 3;
+      }
+      if (key === "12:13" && topSituation?.id === "breakup") {
+        score -= 5;
+      }
+    }
     const lastUsed = verseUsageTick.get(key) ?? 0;
     const age = globalQueryCounter - lastUsed;
     // Small recency bonus (up to +1.2) so less-recently used verses rotate naturally

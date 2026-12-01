@@ -6,14 +6,30 @@ export function stripMarkdownFormatting(text: string): string {
     .replace(/^[ \t]*[-*][ \t]+/gm, "");
 }
 
+export function stripGitaQuotationMarks(text: string): string {
+  // Remove quotation marks in sentences that reference Gita / verse / chapter
+  return text
+    .split(/(?<=[.!?।\n])/)
+    .map((sentence) => {
+      const mentionsGita =
+        /\b(?:Gita|Bhagavad\s+Gita|verse|shloka|Chapter|Ch\.?)\b/i.test(sentence) ||
+        /\(\d{1,2}\.\d{1,2}\)/.test(sentence) ||
+        /गीता|श्लोक|अध्याय/.test(sentence);
+      if (!mentionsGita) return sentence;
+      return sentence.replace(/["“”]/g, "");
+    })
+    .join("");
+}
+
 export function verifyAndCleanVerseCitations(
   text: string,
   meaningReadyKeys: Set<string>,
   allowedKnowledgeKeys?: Set<string>
-): { cleaned: string; removed: string[] } {
+): { cleaned: string; removed: string[]; cited: string[] } {
   const removed: string[] = [];
+  const cited: string[] = [];
 
-  const isAllowed = (chapter: string, verse: string): boolean => {
+  const checkKey = (chapter: string, verse: string): boolean => {
     const key = `${Number(chapter)}:${Number(verse)}`;
     if (!meaningReadyKeys.has(key)) {
       return false;
@@ -21,6 +37,7 @@ export function verifyAndCleanVerseCitations(
     if (allowedKnowledgeKeys && !allowedKnowledgeKeys.has(key)) {
       return false;
     }
+    cited.push(key);
     return true;
   };
 
@@ -28,7 +45,7 @@ export function verifyAndCleanVerseCitations(
   let cleaned = text.replace(
     /\b(?:Chapter|Ch\.?)\s+(\d{1,2})[\s,]+(?:verse|shloka|v\.?)\s+(\d{1,2})\b/gi,
     (match, ch: string, vs: string) => {
-      if (isAllowed(ch, vs)) return match;
+      if (checkKey(ch, vs)) return match;
       removed.push(`${ch}:${vs}`);
       return "";
     }
@@ -37,7 +54,7 @@ export function verifyAndCleanVerseCitations(
   cleaned = cleaned.replace(
     /अध्याय\s+(\d{1,2})[\s,]+श्लोक\s+(\d{1,2})/g,
     (match, ch: string, vs: string) => {
-      if (isAllowed(ch, vs)) return match;
+      if (checkKey(ch, vs)) return match;
       removed.push(`${ch}:${vs}`);
       return "";
     }
@@ -47,7 +64,7 @@ export function verifyAndCleanVerseCitations(
   cleaned = cleaned.replace(
     /\((?:(?:Ch\.?|Chapter|Gita|BG)\s*)?(\d{1,2})\.(\d{1,2})\)/gi,
     (match, ch: string, vs: string) => {
-      if (isAllowed(ch, vs)) return match;
+      if (checkKey(ch, vs)) return match;
       removed.push(`${ch}:${vs}`);
       return "";
     }
@@ -56,16 +73,18 @@ export function verifyAndCleanVerseCitations(
   cleaned = cleaned.replace(
     /\b(?:Gita|BG|Bhagavad\s+Gita)\s+(\d{1,2})\.(\d{1,2})\b/gi,
     (match, ch: string, vs: string) => {
-      if (isAllowed(ch, vs)) return match;
+      if (checkKey(ch, vs)) return match;
       removed.push(`${ch}:${vs}`);
       return "";
     }
   );
+
+  cleaned = stripGitaQuotationMarks(cleaned);
 
   // Clean up extra spaces left by removed citations without disturbing newlines
   cleaned = cleaned
     .replace(/[ \t]{2,}/g, " ")
     .replace(/[ \t]+([.,!?।])/g, "$1");
 
-  return { cleaned, removed };
+  return { cleaned, removed, cited };
 }

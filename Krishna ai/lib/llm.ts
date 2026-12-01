@@ -376,6 +376,7 @@ export function createKrishnaStream({
     async start(controller) {
       let emittedAny = false;
       let pendingBuffer = "";
+      const citedVersesInReply = new Set<string>();
 
       const flushSanitized = (forceAll: boolean) => {
         if (!pendingBuffer) return;
@@ -397,14 +398,22 @@ export function createKrishnaStream({
         }
 
         const stripped = stripMarkdownFormatting(toProcess);
-        const { cleaned, removed } = verifyAndCleanVerseCitations(
+        const { cleaned, removed, cited } = verifyAndCleanVerseCitations(
           stripped,
           meaningReadyKeys,
           allowedVerseKeys
         );
+        for (const c of cited) {
+          citedVersesInReply.add(c);
+        }
         if (removed.length > 0) {
           console.warn(
             `[llm] Removed unverified or non-retrieved verse citations: ${removed.join(", ")}`
+          );
+        }
+        if (forceAll && citedVersesInReply.size > 1) {
+          console.warn(
+            `[llm] Reply cited more than one verse (${Array.from(citedVersesInReply).join(", ")}); prompt allows at most one.`
           );
         }
         if (cleaned.length > 0) {

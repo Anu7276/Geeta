@@ -30,12 +30,17 @@ const CRISIS_PATTERNS = [
   /\b(end|ending) my life\b/i,
   /\bwant to die\b/i,
   /\bhurt myself\b/i,
+  /\bno point\b/i,
+  /\bcan'?t go on\b/i,
+  /\bdon'?t want to live\b/i,
   /\babuse\b/i,
   /\bin danger\b/i,
   /आत्महत्या/,
   /मरना चाहता/,
   /मरना चाहती/,
   /जान दे/,
+  /जीना नहीं/,
+  /कोई फायदा नहीं/,
 ];
 
 const DETAIL_MARKERS = [
