@@ -1,0 +1,88 @@
+{
+  "situations": [
+    {
+      "id": "overthinking",
+      "title_en": "Overthinking & Mental Noise",
+      "title_hi": "ज़्यादा सोचना और मन की अशांति",
+      "root_pattern": "Trying to control every future outcome in the head instead of acting on the single duty in front of you.",
+      "truth_to_name": "Overthinking often disguises avoidance—replaying scenarios feels like effort, yet keeps you from taking one real step.",
+      "gita_principles": ["2.47", "2.48", "6.26", "6.34", "6.35"],
+      "dharma_direction": "Bring attention back from imagined outcomes to one concrete action in the present hour.",
+      "practical_steps": [
+        "Write down the one decision you are actually postponing.",
+        "Set a 25-minute timer and work on the smallest piece of it without checking your phone.",
+        "Accept that clarity comes after action, not before."
+      ]
+    },
+    {
+      "id": "exam_anxiety",
+      "title_en": "Exam & Performance Anxiety",
+      "title_hi": "परीक्षा और परिणाम का डर",
+      "root_pattern": "Tying self-worth to marks or results rather than steady daily preparation.",
+      "truth_to_name": "Panic before an exam usually comes from days of avoiding uncomfortable topics and staring at the final score instead of today's study block.",
+      "gita_principles": ["2.47", "2.50", "3.8", "6.5"],
+      "dharma_direction": "Honor the craft of preparation today and release obsession with the grade.",
+      "practical_steps": [
+        "Pick one weak chapter and study it for 45 distraction-free minutes tonight.",
+        "List the topics you fear most and start with the easiest one tomorrow morning.",
+        "Measure your day by focused hours completed, not by anxious predictions."
+      ]
+    },
+    {
+      "id": "anger",
+      "title_en": "Anger & Frustration",
+      "title_hi": "क्रोध और चिड़चिड़ापन",
+      "root_pattern": "Unmet expectations or wounded ego turning into heat and clouded judgment.",
+      "truth_to_name": "Anger rarely fixes the unfairness; it usually harms your own clarity and pushes you into words you regret.",
+      "gita_principles": ["2.56", "2.62", "2.63", "12.13", "16.1"],
+      "dharma_direction": "Pause before speaking, separate your ego from the event, and respond with firm fairness.",
+      "practical_steps": [
+        "Step away for 10 minutes before replying when your chest feels tight.",
+        "Ask yourself what expectation or pride was hurt underneath the anger.",
+        "If action is needed, state the boundary calmly without trying to punish."
+      ]
+    },
+    {
+      "id": "phone_addiction",
+      "title_en": "Phone & Distraction Habits",
+      "title_hi": "फ़ोन और भटकाव की आदत",
+      "root_pattern": "Trading quiet focus for endless stimulation to escape boredom or discomfort.",
+      "truth_to_name": "You do not lack time—you are giving your attention away in tiny pieces because sitting with stillness feels uncomfortable.",
+      "gita_principles": ["2.70", "6.6", "6.17", "6.26", "6.35"],
+      "dharma_direction": "Reclaim your senses gently by designing friction around distraction and rhythm around rest.",
+      "practical_steps": [
+        "Charge your phone outside your bedroom tonight.",
+        "Keep the first 30 minutes of your morning completely screen-free.",
+        "Replace one evening scroll session with a walk, reading, or talking to someone you care about."
+      ]
+    },
+    {
+      "id": "lack_of_motivation",
+      "title_en": "Feeling Lost or Unmotivated",
+      "title_hi": "दिशाहीन या निराश महसूस करना",
+      "root_pattern": "Waiting for a burst of inspiration before honoring your own responsibilities.",
+      "truth_to_name": "Waiting to 'feel motivated' is another way of handing your day over to mood. Steady duty builds momentum.",
+      "gita_principles": ["3.19", "3.21", "3.35", "6.5", "18.47"],
+      "dharma_direction": "Walk your own path with small, honest effort rather than comparing yourself to others.",
+      "practical_steps": [
+        "Choose one neglected duty you can finish in under 30 minutes today.",
+        "Stop comparing your chapter one to someone else's chapter ten.",
+        "Keep one small daily promise to yourself for seven days straight."
+      ]
+    },
+    {
+      "id": "fear_and_doubt",
+      "title_en": "Fear of Failure & Self-Doubt",
+      "title_hi": "असफलता का डर और संदेह",
+      "root_pattern": "Believing that a setback defines your worth or that conditions must be perfect before you act.",
+      "truth_to_name": "Standing still out of fear of failing is already choosing defeat. Courage is acting cleanly while uncertain.",
+      "gita_principles": ["2.14", "2.38", "4.18", "11.33", "18.66"],
+      "dharma_direction": "Treat success and failure as temporary weather and commit to sincere action.",
+      "practical_steps": [
+        "Name the worst realistic outcome and notice you can survive it.",
+        "Take the first visible step today—send the message, start the draft, or ask the question.",
+        "Review effort honestly each night without self-condemnation."
+      ]
+    }
+  ]
+}
