@@ -3,7 +3,19 @@ import {
   type Language,
   type UserProfile,
 } from "@/lib/krishnaPrompt";
-import { createKrishnaStream, type ChatMessage } from "@/lib/llm";
+import {
+  createKrishnaStream,
+  getGeminiModel,
+  getGroqModel,
+  type ChatMessage,
+} from "@/lib/llm";
+
+console.info("[api/chat] Startup config:", {
+  groqKeyDefined: Boolean(process.env.GROQ_API_KEY?.trim()),
+  geminiKeyDefined: Boolean(process.env.GEMINI_API_KEY?.trim()),
+  groqModel: getGroqModel(),
+  geminiModel: getGeminiModel(),
+});
 
 const RATE_LIMIT_WINDOW_MS = 60_000;
 const RATE_LIMIT_MAX_REQUESTS = 20;

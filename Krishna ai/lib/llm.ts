@@ -1,4 +1,4 @@
-import { GoogleGenAI } from "@google/genai";
+import { ApiError, GoogleGenAI } from "@google/genai";
 import Groq from "groq-sdk";
 import type { Language } from "./krishnaPrompt";
 
@@ -13,11 +13,34 @@ export interface StreamKrishnaOptions {
   systemPrompt: string;
 }
 
-type ProviderName = "groq" | "gemini";
+export type ProviderName = "groq" | "gemini";
 
-const FIRST_TOKEN_TIMEOUT_MS = 8000;
-const DEFAULT_GROQ_MODEL = "llama-3.3-70b-versatile";
+export interface ProviderFailureDetails {
+  provider: ProviderName;
+  httpStatus: number | null;
+  responseBody: string;
+  errorMessage: string;
+  timeoutHit: boolean;
+}
+
+const GROQ_FIRST_TOKEN_TIMEOUT_MS = 8000;
+const GEMINI_FIRST_TOKEN_TIMEOUT_MS = 15000;
+const DEFAULT_GROQ_MODEL = "openai/gpt-oss-120b";
 const DEFAULT_GEMINI_MODEL = "gemini-2.5-flash";
+
+export function getGroqModel(): string {
+  return process.env.GROQ_MODEL?.trim() || DEFAULT_GROQ_MODEL;
+}
+
+export function getGeminiModel(): string {
+  return process.env.GEMINI_MODEL?.trim() || DEFAULT_GEMINI_MODEL;
+}
+
+function getTimeoutMs(provider: ProviderName): number {
+  return provider === "gemini"
+    ? GEMINI_FIRST_TOKEN_TIMEOUT_MS
+    : GROQ_FIRST_TOKEN_TIMEOUT_MS;
+}
 
 function getFallbackMessage(language: Language): string {
   if (language === "hi") {
@@ -27,15 +50,84 @@ function getFallbackMessage(language: Language): string {
   return "My friend, my voice is momentarily quiet and I could not reach the answers right now. Take a calm breath and ask me again in a moment — I am right here with you.";
 }
 
-function formatErrorReason(error: unknown): string {
-  if (error instanceof Error) {
+function redactSecrets(text: string): string {
+  let out = text;
+  const secrets = [process.env.GROQ_API_KEY, process.env.GEMINI_API_KEY];
+  for (const secret of secrets) {
+    if (secret && secret.trim().length > 4) {
+      out = out.split(secret.trim()).join("[REDACTED]");
+    }
+  }
+  return out;
+}
+
+function extractFailureDetails(
+  provider: ProviderName,
+  error: unknown,
+  timeoutHit: boolean
+): ProviderFailureDetails {
+  let httpStatus: number | null = null;
+  let rawBody = "";
+  let errorMessage = "Unknown provider error";
+
+  if (error instanceof Groq.APIError) {
+    httpStatus = typeof error.status === "number" ? error.status : null;
+    errorMessage = error.message || error.name;
+    if (error.error !== undefined) {
+      try {
+        rawBody =
+          typeof error.error === "string"
+            ? error.error
+            : JSON.stringify(error.error);
+      } catch {
+        rawBody = String(error.error);
+      }
+    } else {
+      rawBody = error.message || "";
+    }
+  } else if (error instanceof ApiError) {
+    httpStatus = typeof error.status === "number" ? error.status : null;
+    errorMessage = error.message || error.name;
+    rawBody = error.message || "";
+  } else if (error instanceof Error) {
     const maybeStatus = (error as { status?: unknown }).status;
     if (typeof maybeStatus === "number") {
-      return `HTTP ${maybeStatus}: ${error.message}`;
+      httpStatus = maybeStatus;
     }
-    return error.message || error.name;
+    errorMessage = error.message || error.name;
+    const maybeBody = (error as { body?: unknown }).body;
+    if (maybeBody !== undefined) {
+      try {
+        rawBody =
+          typeof maybeBody === "string" ? maybeBody : JSON.stringify(maybeBody);
+      } catch {
+        rawBody = String(maybeBody);
+      }
+    } else {
+      rawBody = errorMessage;
+    }
+  } else if (error !== undefined && error !== null) {
+    errorMessage = String(error);
+    rawBody = errorMessage;
   }
-  return "Unknown provider error";
+
+  return {
+    provider,
+    httpStatus,
+    responseBody: redactSecrets(rawBody).slice(0, 300),
+    errorMessage: redactSecrets(errorMessage).slice(0, 300),
+    timeoutHit,
+  };
+}
+
+function logProviderFailure(details: ProviderFailureDetails, phase: string): void {
+  console.error(`[llm] Provider failure (${phase})`, {
+    provider: details.provider,
+    httpStatus: details.httpStatus,
+    responseBody: details.responseBody,
+    errorMessage: details.errorMessage,
+    timeoutHit: details.timeoutHit,
+  });
 }
 
 function getProviderOrder(language: Language): [ProviderName, ProviderName] {
@@ -52,15 +144,15 @@ async function streamFromGroq(
   signal: AbortSignal,
   onToken: (text: string) => void
 ): Promise<boolean> {
-  const apiKey = process.env.GROQ_API_KEY;
+  const apiKey = process.env.GROQ_API_KEY?.trim();
   if (!apiKey) {
     throw new Error("GROQ_API_KEY is not configured");
   }
 
-  const model = process.env.GROQ_MODEL || DEFAULT_GROQ_MODEL;
+  const model = getGroqModel();
   const client = new Groq({
     apiKey,
-    timeout: FIRST_TOKEN_TIMEOUT_MS,
+    timeout: GROQ_FIRST_TOKEN_TIMEOUT_MS,
   });
 
   const completion = await client.chat.completions.create(
@@ -88,7 +180,7 @@ async function streamFromGroq(
   }
 
   if (!yielded) {
-    throw new Error("Empty response from Groq");
+    throw new Error("Empty response from Groq (0 text tokens received)");
   }
 
   return yielded;
@@ -100,13 +192,16 @@ async function streamFromGemini(
   signal: AbortSignal,
   onToken: (text: string) => void
 ): Promise<boolean> {
-  const apiKey = process.env.GEMINI_API_KEY;
+  const apiKey = process.env.GEMINI_API_KEY?.trim();
   if (!apiKey) {
     throw new Error("GEMINI_API_KEY is not configured");
   }
 
-  const model = process.env.GEMINI_MODEL || DEFAULT_GEMINI_MODEL;
-  const ai = new GoogleGenAI({ apiKey });
+  const model = getGeminiModel();
+  const ai = new GoogleGenAI({
+    apiKey,
+    apiVersion: "v1beta",
+  });
 
   const contents = messages.map((m) => ({
     role: m.role === "assistant" ? "model" : "user",
@@ -124,7 +219,12 @@ async function streamFromGemini(
 
   let yielded = false;
   for await (const chunk of response) {
-    const text = chunk.text;
+    const text =
+      chunk.text ??
+      chunk.candidates?.[0]?.content?.parts
+        ?.map((p) => p.text ?? "")
+        .join("") ??
+      "";
     if (typeof text === "string" && text.length > 0) {
       yielded = true;
       onToken(text);
@@ -132,7 +232,7 @@ async function streamFromGemini(
   }
 
   if (!yielded) {
-    throw new Error("Empty response from Gemini");
+    throw new Error("Empty response from Gemini (0 text tokens received)");
   }
 
   return yielded;
@@ -143,13 +243,19 @@ async function attemptProvider(
   messages: ChatMessage[],
   systemPrompt: string,
   emit: (text: string) => void
-): Promise<{ ok: true } | { ok: false; hasYielded: boolean; reason: string }> {
+): Promise<
+  | { ok: true }
+  | { ok: false; hasYielded: boolean; details: ProviderFailureDetails }
+> {
+  const timeoutMs = getTimeoutMs(provider);
   const controller = new AbortController();
   let hasYielded = false;
+  let timeoutHit = false;
 
   const timeoutId = setTimeout(() => {
-    controller.abort(new Error(`First-token timeout (${FIRST_TOKEN_TIMEOUT_MS}ms)`));
-  }, FIRST_TOKEN_TIMEOUT_MS);
+    timeoutHit = true;
+    controller.abort(new Error(`First-token timeout (${timeoutMs}ms)`));
+  }, timeoutMs);
 
   const onToken = (text: string) => {
     if (!hasYielded) {
@@ -167,13 +273,54 @@ async function attemptProvider(
     }
     return { ok: true };
   } catch (error) {
-    const reason = controller.signal.aborted
-      ? formatErrorReason(controller.signal.reason ?? error)
-      : formatErrorReason(error);
-    return { ok: false, hasYielded, reason };
+    const effectiveError = timeoutHit ? controller.signal.reason ?? error : error;
+    const details = extractFailureDetails(provider, effectiveError, timeoutHit);
+    return { ok: false, hasYielded, details };
   } finally {
     clearTimeout(timeoutId);
   }
+}
+
+export async function testProvider(provider: ProviderName): Promise<{
+  provider: ProviderName;
+  model: string;
+  status: "ok" | "error";
+  httpStatus: number | null;
+  error: string | null;
+  replyPreview: string;
+}> {
+  const model = provider === "groq" ? getGroqModel() : getGeminiModel();
+  let collected = "";
+
+  const result = await attemptProvider(
+    provider,
+    [{ role: "user", content: "Say hello" }],
+    "Reply briefly.",
+    (chunk) => {
+      collected += chunk;
+    }
+  );
+
+  if (result.ok) {
+    return {
+      provider,
+      model,
+      status: "ok",
+      httpStatus: 200,
+      error: null,
+      replyPreview: collected.slice(0, 100),
+    };
+  }
+
+  logProviderFailure(result.details, "llm-test");
+  return {
+    provider,
+    model,
+    status: "error",
+    httpStatus: result.details.httpStatus,
+    error: result.details.errorMessage,
+    replyPreview: collected.slice(0, 100),
+  };
 }
 
 export function createKrishnaStream({
@@ -186,8 +333,12 @@ export function createKrishnaStream({
 
   return new ReadableStream<Uint8Array>({
     async start(controller) {
+      let emittedAny = false;
       const emit = (text: string) => {
-        controller.enqueue(encoder.encode(text));
+        if (text.length > 0) {
+          emittedAny = true;
+          controller.enqueue(encoder.encode(text));
+        }
       };
 
       const primaryResult = await attemptProvider(
@@ -203,16 +354,18 @@ export function createKrishnaStream({
         return;
       }
 
-      if (primaryResult.hasYielded) {
+      logProviderFailure(primaryResult.details, "primary");
+
+      if (primaryResult.hasYielded || emittedAny) {
         console.warn(
-          `[llm] Primary provider (${primary}) interrupted after streaming started (${primaryResult.reason}); not falling back.`
+          `[llm] Primary provider (${primary}) interrupted after streaming started; not falling back.`
         );
         controller.close();
         return;
       }
 
       console.warn(
-        `[llm] Primary provider (${primary}) failed before first token (${primaryResult.reason}); falling back to ${secondary}.`
+        `[llm] Primary provider (${primary}) failed before first token; falling back to ${secondary}.`
       );
 
       const secondaryResult = await attemptProvider(
@@ -228,16 +381,18 @@ export function createKrishnaStream({
         return;
       }
 
-      if (secondaryResult.hasYielded) {
+      logProviderFailure(secondaryResult.details, "fallback");
+
+      if (secondaryResult.hasYielded || emittedAny) {
         console.warn(
-          `[llm] Fallback provider (${secondary}) interrupted after streaming started (${secondaryResult.reason}).`
+          `[llm] Fallback provider (${secondary}) interrupted after streaming started.`
         );
         controller.close();
         return;
       }
 
       console.warn(
-        `[llm] Fallback provider (${secondary}) also failed before first token (${secondaryResult.reason}); sending in-character fallback.`
+        `[llm] Both providers (${primary}, ${secondary}) failed before first token; sending in-character fallback.`
       );
 
       emit(getFallbackMessage(language));
