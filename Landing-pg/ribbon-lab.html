@@ -41,7 +41,9 @@
       top: 12px;
       right: 12px;
       z-index: 20000;
-      width: 270px;
+      width: 280px;
+      max-height: calc(100vh - 24px);
+      overflow-y: auto;
       background: rgba(20, 20, 22, 0.88);
       backdrop-filter: blur(10px);
       border: 1px solid rgba(245, 198, 106, 0.28);
@@ -52,8 +54,20 @@
       color: #eaeaea;
       display: flex;
       flex-direction: column;
-      gap: 9px;
+      gap: 7px;
       box-shadow: 0 8px 28px rgba(0, 0, 0, 0.55);
+    }
+
+    .lab-metrics {
+      font-family: monospace;
+      font-size: 10px;
+      line-height: 1.45;
+      color: #b7c4cf;
+      background: rgba(0, 0, 0, 0.35);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      border-radius: 6px;
+      padding: 6px 8px;
+      white-space: pre-line;
     }
 
     .lab-header {
@@ -180,6 +194,7 @@
   <div class="intro-overlay" id="lab-overlay">
     <div class="intro-stage" id="lab-stage"></div>
     <img src="docs/ribbon-reference.jpeg" alt="Reference overlay" class="lab-ref-overlay" id="lab-ref-img">
+    <canvas id="lab-debug-canvas" style="position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:60;"></canvas>
   </div>
 
   <aside class="lab-panel" aria-label="Ribbon Lab Controls">
@@ -189,11 +204,26 @@
     </div>
 
     <div class="lab-row">
-      <div class="lab-label"><span>Progress</span><span id="val-progress">1.00</span></div>
-      <input type="range" id="ctrl-progress" min="0" max="1" step="0.005" value="1">
+      <div class="lab-label"><span>Head</span><span id="val-head">1.00</span></div>
+      <input type="range" id="ctrl-head" min="0" max="1" step="0.005" value="1">
     </div>
 
-    <button type="button" class="lab-btn" id="btn-play">Play entrance (3.2s)</button>
+    <div class="lab-row">
+      <div class="lab-label"><span>Settle</span><span id="val-settle">1.00</span></div>
+      <input type="range" id="ctrl-settle" min="0" max="1" step="0.005" value="1">
+    </div>
+
+    <div class="lab-row">
+      <div class="lab-label"><span>Glint</span><span id="val-glint">1.00</span></div>
+      <input type="range" id="ctrl-glint" min="0" max="1" step="0.005" value="1">
+    </div>
+
+    <button type="button" class="lab-btn" id="btn-play">Play choreography</button>
+
+    <div class="lab-row">
+      <div class="lab-label"><span>Marquee Speed</span><span id="val-marquee-speed">110</span></div>
+      <input type="range" id="ctrl-marquee-speed" min="0" max="300" step="5" value="110">
+    </div>
 
     <div class="lab-row">
       <div class="lab-label"><span>Loops</span><span id="val-loops">2.50</span></div>
@@ -201,8 +231,8 @@
     </div>
 
     <div class="lab-row">
-      <div class="lab-label"><span>Pitch</span><span id="val-pitch">420</span></div>
-      <input type="range" id="ctrl-pitch" min="240" max="600" step="10" value="420">
+      <div class="lab-label"><span>Pitch</span><span id="val-pitch">691</span></div>
+      <input type="range" id="ctrl-pitch" min="240" max="900" step="10" value="691">
     </div>
 
     <div class="lab-row">
@@ -232,7 +262,7 @@
 
     <div class="lab-row">
       <div class="lab-label"><span>Ribbon Width</span><span id="val-width">56</span></div>
-      <input type="range" id="ctrl-width" min="25" max="110" step="1" value="56">
+      <input type="range" id="ctrl-width" min="22" max="110" step="1" value="56">
     </div>
 
     <div class="lab-row">
@@ -241,10 +271,13 @@
     </div>
 
     <div class="lab-checks">
+      <label class="lab-check"><input type="checkbox" id="ctrl-marquee" checked> Marquee</label>
       <label class="lab-check"><input type="checkbox" id="ctrl-idle"> Idle motion</label>
-      <label class="lab-check"><input type="checkbox" id="ctrl-glow" checked> CSS Glow</label>
+      <label class="lab-check"><input type="checkbox" id="ctrl-glow" checked> Halo Glow</label>
       <label class="lab-check"><input type="checkbox" id="ctrl-seam"> Seam debug</label>
     </div>
+
+    <div class="lab-metrics" id="lab-metrics">Loading layout...</div>
   </aside>
 
   <div class="lab-tex-strip">

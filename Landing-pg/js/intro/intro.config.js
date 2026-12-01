@@ -19,9 +19,14 @@ export const CONFIG = {
   fluteEase: "power2.inOut",      // gentle start and gentle stop
 
   ribbonEnabled: true,
-  ribbonStartOffsetSec: -0.7,     // relative to the flute landing time (negative = starts before the flute lands)
-  ribbonFormSec: 3.2,
-  ribbonEase: "power2.inOut",
-  ribbonHoldSec: 1.2,             // hold after the ribbon completes, before exit (used instead of holdSec when the ribbon is active)
+  ribbonStartOffsetSec: -1.05,    // relative to the flute landing time
+  ribbonHeadSec: 2.4,
+  ribbonHeadEase: "power2.inOut",
+  ribbonSettleDelaySec: 1.0,
+  ribbonSettleSec: 1.8,
+  ribbonSettleEase: "expo.out",
+  ribbonGlintAtSec: 2.1,
+  ribbonGlintSec: 1.0,
+  ribbonHoldSec: 0.6,             // hold after the ribbon completes, before exit
   ribbonFadeOutFrac: 0.5,         // ribbon fades over this fraction of exitSec, like the flute
 };
