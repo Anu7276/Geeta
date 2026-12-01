@@ -1,0 +1,258 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>3D Sanskrit Ribbon Lab</title>
+
+  <link rel="stylesheet" href="css/tokens.css">
+  <link rel="stylesheet" href="css/base.css">
+  <link rel="stylesheet" href="css/intro.css">
+
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js"
+      }
+    }
+  </script>
+
+  <style>
+    html, body {
+      background: var(--bg-dark);
+      color: var(--ink-light);
+      overflow: hidden;
+      height: 100%;
+    }
+
+    .lab-ref-overlay {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+      pointer-events: none;
+      opacity: 0;
+      z-index: 50;
+    }
+
+    .lab-panel {
+      position: fixed;
+      top: 12px;
+      right: 12px;
+      z-index: 20000;
+      width: 270px;
+      background: rgba(20, 20, 22, 0.88);
+      backdrop-filter: blur(10px);
+      border: 1px solid rgba(245, 198, 106, 0.28);
+      border-radius: 10px;
+      padding: 12px 14px;
+      font-family: var(--font-body);
+      font-size: 12px;
+      color: #eaeaea;
+      display: flex;
+      flex-direction: column;
+      gap: 9px;
+      box-shadow: 0 8px 28px rgba(0, 0, 0, 0.55);
+    }
+
+    .lab-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-weight: 600;
+      font-size: 13px;
+      color: #f5c66a;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+      padding-bottom: 6px;
+    }
+
+    .lab-fps {
+      font-family: monospace;
+      font-size: 11px;
+      color: #9ae6b4;
+    }
+
+    .lab-row {
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+    }
+
+    .lab-row-inline {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .lab-label {
+      display: flex;
+      justify-content: space-between;
+      font-size: 11px;
+      color: #cfcfcf;
+    }
+
+    .lab-label span:last-child {
+      font-family: monospace;
+      color: #f5c66a;
+    }
+
+    .lab-panel input[type="range"] {
+      width: 100%;
+      accent-color: #f5c66a;
+      cursor: pointer;
+    }
+
+    .lab-btn {
+      background: linear-gradient(135deg, #f5c66a, #e29d38);
+      color: #1b1b1b;
+      border: none;
+      border-radius: 6px;
+      padding: 7px 10px;
+      font-weight: 600;
+      font-size: 12px;
+      cursor: pointer;
+    }
+
+    .lab-btn:hover {
+      filter: brightness(1.06);
+    }
+
+    .lab-checks {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 6px 10px;
+      padding-top: 2px;
+    }
+
+    .lab-check {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 11px;
+      cursor: pointer;
+      user-select: none;
+    }
+
+    .lab-check input {
+      accent-color: #f5c66a;
+    }
+
+    .lab-tex-strip {
+      position: fixed;
+      left: 12px;
+      bottom: 12px;
+      z-index: 20000;
+      background: rgba(20, 20, 22, 0.9);
+      border: 1px solid rgba(245, 198, 106, 0.25);
+      border-radius: 8px;
+      padding: 6px 8px;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      max-width: min(640px, calc(100vw - 24px));
+    }
+
+    .lab-tex-title {
+      font-size: 10px;
+      font-family: monospace;
+      color: #aaa;
+      letter-spacing: 0.04em;
+    }
+
+    .lab-tex-canvas-wrap {
+      background: #161616;
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      border-radius: 4px;
+      overflow: hidden;
+    }
+
+    .lab-tex-canvas-wrap canvas {
+      display: block;
+      width: 100%;
+      height: 56px;
+      object-fit: contain;
+    }
+  </style>
+</head>
+<body>
+  <div class="intro-overlay" id="lab-overlay">
+    <div class="intro-stage" id="lab-stage"></div>
+    <img src="docs/ribbon-reference.jpeg" alt="Reference overlay" class="lab-ref-overlay" id="lab-ref-img">
+  </div>
+
+  <aside class="lab-panel" aria-label="Ribbon Lab Controls">
+    <div class="lab-header">
+      <span>Ribbon Lab</span>
+      <span class="lab-fps" id="lab-fps">-- fps</span>
+    </div>
+
+    <div class="lab-row">
+      <div class="lab-label"><span>Progress</span><span id="val-progress">1.00</span></div>
+      <input type="range" id="ctrl-progress" min="0" max="1" step="0.005" value="1">
+    </div>
+
+    <button type="button" class="lab-btn" id="btn-play">Play entrance (3.2s)</button>
+
+    <div class="lab-row">
+      <div class="lab-label"><span>Loops</span><span id="val-loops">2.50</span></div>
+      <input type="range" id="ctrl-loops" min="2" max="3" step="0.05" value="2.5">
+    </div>
+
+    <div class="lab-row">
+      <div class="lab-label"><span>Pitch</span><span id="val-pitch">420</span></div>
+      <input type="range" id="ctrl-pitch" min="240" max="600" step="10" value="420">
+    </div>
+
+    <div class="lab-row">
+      <div class="lab-label"><span>Ry</span><span id="val-ry">170</span></div>
+      <input type="range" id="ctrl-ry" min="80" max="300" step="5" value="170">
+    </div>
+
+    <div class="lab-row">
+      <div class="lab-label"><span>Rz</span><span id="val-rz">300</span></div>
+      <input type="range" id="ctrl-rz" min="150" max="450" step="10" value="300">
+    </div>
+
+    <div class="lab-row">
+      <div class="lab-label"><span>Tilt (deg)</span><span id="val-tilt">50</span></div>
+      <input type="range" id="ctrl-tilt" min="20" max="75" step="1" value="50">
+    </div>
+
+    <div class="lab-row">
+      <div class="lab-label"><span>Roll (deg)</span><span id="val-roll">6</span></div>
+      <input type="range" id="ctrl-roll" min="-20" max="20" step="1" value="6">
+    </div>
+
+    <div class="lab-row">
+      <div class="lab-label"><span>Yaw (deg)</span><span id="val-yaw">6</span></div>
+      <input type="range" id="ctrl-yaw" min="-25" max="25" step="1" value="6">
+    </div>
+
+    <div class="lab-row">
+      <div class="lab-label"><span>Ribbon Width</span><span id="val-width">56</span></div>
+      <input type="range" id="ctrl-width" min="25" max="110" step="1" value="56">
+    </div>
+
+    <div class="lab-row">
+      <div class="lab-label"><span>Ref Overlay Opacity</span><span id="val-ref">0.00</span></div>
+      <input type="range" id="ctrl-ref" min="0" max="1" step="0.05" value="0">
+    </div>
+
+    <div class="lab-checks">
+      <label class="lab-check"><input type="checkbox" id="ctrl-idle"> Idle motion</label>
+      <label class="lab-check"><input type="checkbox" id="ctrl-glow" checked> CSS Glow</label>
+      <label class="lab-check"><input type="checkbox" id="ctrl-seam"> Seam debug</label>
+    </div>
+  </aside>
+
+  <div class="lab-tex-strip">
+    <div class="lab-tex-title">RAW TEXTURE TILE (2048x256) — Amita</div>
+    <div class="lab-tex-canvas-wrap" id="lab-tex-wrap"></div>
+  </div>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.15.1/gsap.min.js"></script>
+  <script type="module" src="js/intro/ribbon/ribbon-lab.js"></script>
+</body>
+</html>

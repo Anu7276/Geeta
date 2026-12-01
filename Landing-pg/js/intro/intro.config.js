@@ -17,4 +17,11 @@ export const CONFIG = {
   fluteDelaySec: 0.15,            // wait after writing ends before the flute starts moving
   fluteSlideSec: 2.2,             // duration of the slide-in (slower = smoother)
   fluteEase: "power2.inOut",      // gentle start and gentle stop
+
+  ribbonEnabled: true,
+  ribbonStartOffsetSec: -0.7,     // relative to the flute landing time (negative = starts before the flute lands)
+  ribbonFormSec: 3.2,
+  ribbonEase: "power2.inOut",
+  ribbonHoldSec: 1.2,             // hold after the ribbon completes, before exit (used instead of holdSec when the ribbon is active)
+  ribbonFadeOutFrac: 0.5,         // ribbon fades over this fraction of exitSec, like the flute
 };
