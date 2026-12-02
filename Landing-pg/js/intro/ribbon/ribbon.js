@@ -15,19 +15,16 @@ function lerp(a, b, t) {
 
 const RIBBON_VERT = /* glsl */ `
   attribute float aArc;
-  attribute vec2 aFlip;
-  attribute float aMask;
+  attribute float aTextMask;
   varying vec2 vUv;
   varying float vWorldZ;
   varying float vArc;
-  varying vec2 vFlip;
-  varying float vMask;
+  varying float vTextMask;
 
   void main() {
     vUv = uv;
     vArc = aArc;
-    vFlip = aFlip;
-    vMask = aMask;
+    vTextMask = aTextMask;
     vec4 worldPos = modelMatrix * vec4(position, 1.0);
     vWorldZ = worldPos.z;
     gl_Position = projectionMatrix * viewMatrix * worldPos;
@@ -52,6 +49,7 @@ const RIBBON_FRAG = /* glsl */ `
   uniform float uEmissiveBoost;
   uniform float uFarAlphaScale;
   uniform float uFarDimScale;
+  uniform float uReturnDim;
   uniform vec3 uDebugTint;
   uniform float uDebugMix;
   uniform float uLaneDebug;
@@ -59,8 +57,7 @@ const RIBBON_FRAG = /* glsl */ `
   varying vec2 vUv;
   varying float vWorldZ;
   varying float vArc;
-  varying vec2 vFlip;
-  varying float vMask;
+  varying float vTextMask;
 
   void main() {
     if (uSide < 0.0 && vWorldZ > uZSoftWidth) discard;
@@ -97,33 +94,25 @@ const RIBBON_FRAG = /* glsl */ `
       * (softEdge * 0.60 + coreEdge * 0.90) * (glintMult + tipGlow * 0.55);
     float edgeAlpha = softEdge * 0.50 + coreEdge * 0.45;
 
-    float flipU = step(0.5, vFlip.x);
-    float flipV = step(0.5, vFlip.y);
-
     vec3 texRgb = vec3(0.0);
     float texAlpha = 0.0;
-    if (uHasMap > 0.5) {
-      float uTex = mix(vUv.x, -vUv.x, flipU) - uScroll;
-      float vTex = mix(vUv.y, 1.0 - vUv.y, flipV);
-      vec4 texel = texture2D(uMap, vec2(uTex, vTex));
+    if (uHasMap > 0.5 && vTextMask > 0.005) {
+      vec4 texel = texture2D(uMap, vec2(vUv.x - uScroll, vUv.y));
       texRgb = texel.rgb * uEmissiveBoost * glintMult;
-      texAlpha = texel.a * vMask;
+      texAlpha = texel.a * vTextMask;
     }
 
+    float surfaceDim = mix(uReturnDim, 1.0, vTextMask);
     vec3 tipHighlight = whiteHot * tipGlow * 0.75;
     vec3 rgb = goldBase + texRgb * texAlpha + edgeColor + tipHighlight;
-    float a = clamp(baseAlpha + texAlpha * 0.95 + edgeAlpha + tipGlow * 0.45, 0.0, 1.0) * tipFade;
+    float a = clamp((baseAlpha + edgeAlpha) * surfaceDim + texAlpha * 0.95 + tipGlow * 0.45, 0.0, 1.0) * tipFade;
 
-    float farFactor = smoothstep(-520.0, 60.0, vWorldZ);
+    float farFactor = smoothstep(-220.0, 40.0, vWorldZ);
     a *= mix(uFarAlphaScale, 1.0, farFactor);
     rgb *= mix(uFarDimScale, 1.0, farFactor);
 
     if (uLaneDebug > 0.5) {
-      vec3 laneCol = vec3(0.2, 0.85, 0.45); // (0,0) identity
-      if (flipU > 0.5 && flipV < 0.5) laneCol = vec3(0.25, 0.65, 1.0); // (1,0) flipU
-      else if (flipU < 0.5 && flipV > 0.5) laneCol = vec3(1.0, 0.65, 0.2); // (0,1) flipV
-      else if (flipU > 0.5 && flipV > 0.5) laneCol = vec3(0.9, 0.3, 0.85); // (1,1) flipUV
-      if (vMask < 0.95) laneCol = mix(vec3(1.0, 0.95, 0.2), laneCol, vMask);
+      vec3 laneCol = mix(vec3(0.35, 0.45, 0.65), vec3(0.25, 0.85, 0.45), vTextMask);
       rgb = mix(rgb, laneCol, 0.55);
       a = max(a, 0.55);
     }
@@ -259,6 +248,7 @@ function createRibbonMaterial(cfg, sideSign, threeSide) {
       uEmissiveBoost: { value: cfg.emissiveBoost },
       uFarAlphaScale: { value: cfg.farAlphaScale },
       uFarDimScale: { value: cfg.farDimScale },
+      uReturnDim: { value: cfg.returnDim },
       uDebugTint: { value: new THREE.Color(sideSign < 0 ? 0x3b82f6 : 0xef4444) },
       uDebugMix: { value: 0 },
       uLaneDebug: { value: 0 },
@@ -681,8 +671,8 @@ export function createRibbon({ stage, config = {} }) {
     const parentRect = parent.getBoundingClientRect();
     const stageRect = stage.getBoundingClientRect();
 
-    const width = Math.max(1, parentRect.width);
-    const height = Math.max(1, parentRect.height);
+    const width = Math.max(1, parentRect.width || document.documentElement.clientWidth);
+    const height = Math.max(1, parentRect.height || document.documentElement.clientHeight);
 
     const layout = computeLayout(width, height, stageRect, cfg, parentRect);
     currentLayout = layout;
@@ -848,8 +838,11 @@ export function createRibbon({ stage, config = {} }) {
     getLayout() {
       return {
         ...currentLayout,
-        avgStrandAngleDeg: ribbonGeom.avgStrandAngleDeg,
-        switchingPointCount: ribbonGeom.switchingPointCount,
+        pathLengthU: ribbonGeom.pathLengthU,
+        minCurvatureRadiusU: ribbonGeom.minCurvatureRadiusU,
+        tipPointsU: ribbonGeom.tipPointsU,
+        centerlineU: ribbonGeom.centerlineU,
+        textMaskArr: ribbonGeom.textMaskArr,
         tier: qualityTier,
         dpr: currentDpr,
         fps: currentFps,
