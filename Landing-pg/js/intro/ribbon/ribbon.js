@@ -16,15 +16,21 @@ function lerp(a, b, t) {
 const RIBBON_VERT = /* glsl */ `
   attribute float aArc;
   attribute float aTextMask;
+  attribute float aProjWidthRatio;
+  attribute float aCurvR;
   varying vec2 vUv;
   varying float vWorldZ;
   varying float vArc;
   varying float vTextMask;
+  varying float vProjWidthRatio;
+  varying float vCurvR;
 
   void main() {
     vUv = uv;
     vArc = aArc;
     vTextMask = aTextMask;
+    vProjWidthRatio = aProjWidthRatio;
+    vCurvR = aCurvR;
     vec4 worldPos = modelMatrix * vec4(position, 1.0);
     vWorldZ = worldPos.z;
     gl_Position = projectionMatrix * viewMatrix * worldPos;
@@ -50,6 +56,8 @@ const RIBBON_FRAG = /* glsl */ `
   uniform float uFarAlphaScale;
   uniform float uFarDimScale;
   uniform float uReturnDim;
+  uniform float uEdgeGlowOn;
+  uniform float uTipGlowOn;
   uniform vec3 uDebugTint;
   uniform float uDebugMix;
   uniform float uLaneDebug;
@@ -58,6 +66,8 @@ const RIBBON_FRAG = /* glsl */ `
   varying float vWorldZ;
   varying float vArc;
   varying float vTextMask;
+  varying float vProjWidthRatio;
+  varying float vCurvR;
 
   void main() {
     if (uSide < 0.0 && vWorldZ > uZSoftWidth) discard;
@@ -82,17 +92,21 @@ const RIBBON_FRAG = /* glsl */ `
     vec3 goldBase = mix(vec3(0.98, 0.78, 0.36), vec3(0.72, 0.48, 0.16), smoothstep(0.0, 0.5, edgeDist));
     vec3 whiteHot = vec3(1.0, 0.957, 0.812); // #fff4cf
 
-    // Tip-only white-hot highlight + extra edge glow over ~6% of path
+    // Glow normalization: attenuate edge/tip glow where projected width narrows or curvature is tight
+    float glowNorm = smoothstep(0.25, 0.7, vProjWidthRatio);
+    float tipTurnMask = smoothstep(1.2, 2.5, vCurvR);
+
+    // Tip-only white-hot highlight + extra edge glow over ~6% of path (suppressed at tight turns)
     float tipLen = max(1.0, uTotalArc * uTipGlowFrac);
     float distToHead = max(0.0, uHeadS - vArc);
-    float tipGlow = exp(-distToHead / (tipLen * 0.42)) * step(1.0, uHeadS);
+    float tipGlow = exp(-distToHead / (tipLen * 0.42)) * step(1.0, uHeadS) * glowNorm * tipTurnMask * uTipGlowOn;
     float tipFade = smoothstep(0.0, 6.0, distToHead);
 
     float softEdge = 1.0 - smoothstep(0.0, uEdgeWidth, edgeDist);
     float coreEdge = 1.0 - smoothstep(0.0, uEdgeWidth * 0.28, edgeDist);
     vec3 edgeColor = mix(vec3(1.0, 0.89, 0.54), whiteHot, tipGlow * 0.65)
-      * (softEdge * 0.60 + coreEdge * 0.90) * (glintMult + tipGlow * 0.55);
-    float edgeAlpha = softEdge * 0.50 + coreEdge * 0.45;
+      * (softEdge * 0.60 + coreEdge * 0.90) * (glintMult + tipGlow * 0.55) * glowNorm * uEdgeGlowOn;
+    float edgeAlpha = (softEdge * 0.50 + coreEdge * 0.45) * glowNorm * uEdgeGlowOn;
 
     vec3 texRgb = vec3(0.0);
     float texAlpha = 0.0;
@@ -122,6 +136,7 @@ const RIBBON_FRAG = /* glsl */ `
       a = mix(a, max(a, 0.45), uDebugMix);
     }
 
+    rgb = min(rgb, vec3(1.15));
     a *= seamFactor;
     gl_FragColor = vec4(rgb * a, a);
   }
@@ -130,14 +145,17 @@ const RIBBON_FRAG = /* glsl */ `
 const HALO_VERT = /* glsl */ `
   attribute vec3 aWidthDir;
   attribute float aArc;
+  attribute float aProjWidthRatio;
   uniform float uHaloWidthMult;
   varying vec2 vUv;
   varying float vWorldZ;
   varying float vArc;
+  varying float vProjWidthRatio;
 
   void main() {
     vUv = uv;
     vArc = aArc;
+    vProjWidthRatio = aProjWidthRatio;
     vec3 expanded = position + aWidthDir * (uHaloWidthMult - 1.0);
     vec4 worldPos = modelMatrix * vec4(expanded, 1.0);
     vWorldZ = worldPos.z;
@@ -155,6 +173,7 @@ const HALO_FRAG = /* glsl */ `
   varying vec2 vUv;
   varying float vWorldZ;
   varying float vArc;
+  varying float vProjWidthRatio;
 
   void main() {
     if (uSide < 0.0 && vWorldZ > uZSoftWidth) discard;
@@ -167,8 +186,10 @@ const HALO_FRAG = /* glsl */ `
     float d = (vUv.y - 0.5) * 2.0;
     float gauss = exp(-d * d * 3.5);
     float tipFade = smoothstep(0.0, 12.0, uHeadS - vArc);
+    float glowNorm = smoothstep(0.25, 0.7, vProjWidthRatio);
 
-    vec3 haloRgb = vec3(1.0, 0.78, 0.36) * gauss * uHaloOpacity * uHaloBoost * seamFactor * tipFade;
+    float intensity = gauss * uHaloOpacity * uHaloBoost * seamFactor * tipFade * glowNorm;
+    vec3 haloRgb = min(vec3(1.0, 0.78, 0.36) * intensity, vec3(1.15));
     gl_FragColor = vec4(haloRgb, 0.0);
   }
 `;
@@ -249,6 +270,8 @@ function createRibbonMaterial(cfg, sideSign, threeSide) {
       uFarAlphaScale: { value: cfg.farAlphaScale },
       uFarDimScale: { value: cfg.farDimScale },
       uReturnDim: { value: cfg.returnDim },
+      uEdgeGlowOn: { value: 1.0 },
+      uTipGlowOn: { value: 1.0 },
       uDebugTint: { value: new THREE.Color(sideSign < 0 ? 0x3b82f6 : 0xef4444) },
       uDebugMix: { value: 0 },
       uLaneDebug: { value: 0 },
@@ -263,6 +286,10 @@ function createHaloMaterial(cfg, sideSign) {
     transparent: true,
     depthWrite: false,
     premultipliedAlpha: true,
+    blending: THREE.CustomBlending,
+    blendEquation: THREE.MaxEquation,
+    blendSrc: THREE.OneFactor,
+    blendDst: THREE.OneFactor,
     side: THREE.DoubleSide,
     uniforms: {
       uSide: { value: sideSign },
@@ -840,7 +867,11 @@ export function createRibbon({ stage, config = {} }) {
         ...currentLayout,
         pathLengthU: ribbonGeom.pathLengthU,
         minCurvatureRadiusU: ribbonGeom.minCurvatureRadiusU,
+        minBendRadiusW: ribbonGeom.minBendRadiusW,
+        minProjWidthRatio: ribbonGeom.minProjWidthRatio,
+        maxDeviationU: ribbonGeom.maxDeviationU,
         tipPointsU: ribbonGeom.tipPointsU,
+        topPointsU: ribbonGeom.topPointsU,
         centerlineU: ribbonGeom.centerlineU,
         textMaskArr: ribbonGeom.textMaskArr,
         tier: qualityTier,
@@ -928,6 +959,19 @@ export function createRibbon({ stage, config = {} }) {
         }
         requestRender();
       }
+    },
+    _setWireframe(enabled) {
+      for (let i = 0; i < ribbonMaterials.length; i++) {
+        ribbonMaterials[i].wireframe = Boolean(enabled);
+      }
+      requestRender();
+    },
+    _setIsolateFlags({ edgeGlow, tipGlow }) {
+      for (let i = 0; i < ribbonMaterials.length; i++) {
+        if (edgeGlow !== undefined) ribbonMaterials[i].uniforms.uEdgeGlowOn.value = edgeGlow ? 1.0 : 0.0;
+        if (tipGlow !== undefined) ribbonMaterials[i].uniforms.uTipGlowOn.value = tipGlow ? 1.0 : 0.0;
+      }
+      requestRender();
     },
   };
 }

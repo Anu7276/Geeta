@@ -58,6 +58,28 @@
       box-shadow: 0 8px 28px rgba(0, 0, 0, 0.55);
     }
 
+    .lab-turn-grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 4px;
+    }
+
+    .lab-turn-btn {
+      background: rgba(255, 255, 255, 0.08);
+      color: #eaeaea;
+      border: 1px solid rgba(245, 198, 106, 0.25);
+      border-radius: 4px;
+      padding: 4px 2px;
+      font-size: 10px;
+      cursor: pointer;
+    }
+
+    .lab-turn-btn.is-active {
+      background: #f5c66a;
+      color: #1b1b1b;
+      font-weight: 600;
+    }
+
     .lab-metrics {
       font-family: monospace;
       font-size: 10px;
@@ -253,10 +275,26 @@
     <div class="lab-checks">
       <label class="lab-check"><input type="checkbox" id="ctrl-marquee" checked> Marquee</label>
       <label class="lab-check"><input type="checkbox" id="ctrl-idle"> Idle motion</label>
-      <label class="lab-check"><input type="checkbox" id="ctrl-glow" checked> Halo Glow</label>
+      <label class="lab-check"><input type="checkbox" id="ctrl-glow" checked> Halo</label>
+      <label class="lab-check"><input type="checkbox" id="ctrl-edge-glow" checked> Edge glow</label>
+      <label class="lab-check"><input type="checkbox" id="ctrl-tip-glow" checked> Tip glow</label>
+      <label class="lab-check"><input type="checkbox" id="ctrl-wireframe"> Wireframe</label>
       <label class="lab-check"><input type="checkbox" id="ctrl-seam"> Seam debug</label>
       <label class="lab-check"><input type="checkbox" id="ctrl-lanes"> Lanes</label>
       <label class="lab-check"><input type="checkbox" id="ctrl-orient-tex"> Orientation test</label>
+    </div>
+
+    <div class="lab-row">
+      <div class="lab-label"><span>Turn Inspector (3x zoom)</span></div>
+      <div class="lab-turn-grid" id="lab-turn-grid">
+        <button type="button" class="lab-turn-btn" data-turn="tip-0">Tip 1</button>
+        <button type="button" class="lab-turn-btn" data-turn="tip-1">Tip 2</button>
+        <button type="button" class="lab-turn-btn" data-turn="tip-2">Tip 3</button>
+        <button type="button" class="lab-turn-btn is-active" data-turn="reset">Reset</button>
+        <button type="button" class="lab-turn-btn" data-turn="top-0">Top 1</button>
+        <button type="button" class="lab-turn-btn" data-turn="top-1">Top 2</button>
+        <button type="button" class="lab-turn-btn" data-turn="top-2">Top 3</button>
+      </div>
     </div>
 
     <div class="lab-metrics" id="lab-metrics">Loading layout...</div>

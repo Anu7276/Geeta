@@ -145,9 +145,13 @@ const refImg = document.getElementById("lab-ref-img");
 const ctrlMarquee = document.getElementById("ctrl-marquee");
 const ctrlIdle = document.getElementById("ctrl-idle");
 const ctrlGlow = document.getElementById("ctrl-glow");
+const ctrlEdgeGlow = document.getElementById("ctrl-edge-glow");
+const ctrlTipGlow = document.getElementById("ctrl-tip-glow");
+const ctrlWireframe = document.getElementById("ctrl-wireframe");
 const ctrlSeam = document.getElementById("ctrl-seam");
 const ctrlLanes = document.getElementById("ctrl-lanes");
 const ctrlOrientTex = document.getElementById("ctrl-orient-tex");
+const labOverlay = document.getElementById("lab-overlay");
 const fpsEl = document.getElementById("lab-fps");
 const metricsEl = document.getElementById("lab-metrics");
 
@@ -188,6 +192,18 @@ ctrlGlow.addEventListener("change", () => {
   ribbon._updateParams({ glowEnabled: ctrlGlow.checked });
 });
 
+ctrlEdgeGlow.addEventListener("change", () => {
+  ribbon._setIsolateFlags({ edgeGlow: ctrlEdgeGlow.checked });
+});
+
+ctrlTipGlow.addEventListener("change", () => {
+  ribbon._setIsolateFlags({ tipGlow: ctrlTipGlow.checked });
+});
+
+ctrlWireframe.addEventListener("change", () => {
+  ribbon._setWireframe(ctrlWireframe.checked);
+});
+
 ctrlSeam.addEventListener("change", () => {
   ribbon._setSeamDebug(ctrlSeam.checked);
 });
@@ -199,6 +215,39 @@ ctrlLanes.addEventListener("change", () => {
 ctrlOrientTex.addEventListener("change", () => {
   ribbon._setOrientationTest(ctrlOrientTex.checked);
 });
+
+// Turn Inspector (3x zoom onto any of the 3 tips or 3 loop tops)
+let activeTurn = "reset";
+function applyTurnZoom() {
+  if (activeTurn === "reset") {
+    labOverlay.style.transform = "";
+    labOverlay.style.transformOrigin = "";
+    return;
+  }
+  const info = ribbon.getLayout();
+  if (!info) return;
+  const [kind, idxStr] = activeTurn.split("-");
+  const idx = parseInt(idxStr, 10);
+  const pt = kind === "tip" ? info.tipPointsU?.[idx] : info.topPointsU?.[idx];
+  if (!pt) return;
+  const [sx, sy] = uToScreen(pt[0], pt[1], info);
+  const zoom = 3;
+  const tx = info.viewportW * 0.5 - sx * zoom;
+  const ty = info.viewportH * 0.5 - sy * zoom;
+  labOverlay.style.transformOrigin = "0 0";
+  labOverlay.style.transform = `translate(${tx}px, ${ty}px) scale(${zoom})`;
+}
+
+document.getElementById("lab-turn-grid").addEventListener("click", (e) => {
+  const btn = e.target.closest("[data-turn]");
+  if (!btn) return;
+  activeTurn = btn.dataset.turn;
+  for (const el of document.querySelectorAll(".lab-turn-btn")) {
+    el.classList.toggle("is-active", el === btn);
+  }
+  applyTurnZoom();
+});
+window.addEventListener("resize", applyTurnZoom);
 
 // 7. ?debug=1 centerline, tip vertices (15, 35, 57), text-visible zones & metrics
 const isDebug = new URLSearchParams(window.location.search).has("debug");
@@ -258,10 +307,10 @@ function updateReadout() {
     const bboxStr = b ? `[${b.minX.toFixed(3)}, ${b.maxX.toFixed(3)}] x [${b.minY.toFixed(3)}, ${b.maxY.toFixed(3)}] U` : "";
     metricsEl.textContent =
       `viewport: ${Math.round(info.viewportW)}x${Math.round(info.viewportH)}  s: ${info.s.toFixed(3)}\n` +
-      `len: ${info.pathLengthU.toFixed(2)} U  minR: ${info.minCurvatureRadiusU.toFixed(3)} U\n` +
-      `bbox: ${bboxStr}\n` +
-      `width: ${info.widthPx.toFixed(1)}px  DPR: ${info.dpr.toFixed(2)}  tier: ${info.tier}\n` +
-      `fps: ${info.fps || 0}  frame: ${info.frameMs.toFixed(2)} ms`;
+      `minR: ${info.minBendRadiusW.toFixed(2)} w (${info.minCurvatureRadiusU.toFixed(3)} U)\n` +
+      `minProjW: ${info.minProjWidthRatio.toFixed(2)}  maxDev: ${info.maxDeviationU.toFixed(3)} U\n` +
+      `len: ${info.pathLengthU.toFixed(2)} U  width: ${info.widthPx.toFixed(1)}px\n` +
+      `DPR: ${info.dpr.toFixed(2)}  tier: ${info.tier}  fps: ${info.fps || 0} (${info.frameMs.toFixed(2)}ms)`;
     if (isDebug) drawDebugOverlay(info);
   }
   requestAnimationFrame(updateReadout);

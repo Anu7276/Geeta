@@ -29,16 +29,22 @@ export const RIBBON_CONFIG = {
     [0.721, 0.014], [0.802, 0.028],
   ],
   tipIndices: [15, 35, 57],   // Hairpin tip indices at bottom of each loop
-  tipFilletMult: 0.25,        // Fillet radius = 0.25 * width
-  sampleCount: 720,           // Uniform arc-length samples
+  topIndices: [9, 26, 48],    // Loop top indices
+  minRadiusW: 0.80,           // Minimum bend radius R(s) >= minRadiusW * width
+  minSamples: 900,            // Adaptive curvature-proportional sampling min
+  maxSamples: 1200,           // Adaptive curvature-proportional sampling max
+  samplesPer90Deg: 18,        // >= 16 samples per 90 deg of turning
 
   // Frames, depth & text-bearing mask
   baseTiltDeg: 15,            // Base twist about T for subtle 3D feel
-  tipEdgeOnWidths: 1.2,       // Edge-on ramp ±1.2 widths around each tip
+  tipTwistDeg: 50,            // Peak twist at bottom tips (deg; >= 0.5x projected width)
+  topTwistDeg: 25,            // Peak twist at loop tops (deg)
+  twistWidths: 3.5,           // Smootherstep twist ramp ±3.5 widths
   depthAmpU: 0.07,            // z = +A on rising strands, -A on return strands (in U)
-  depthTransWidths: 1.5,      // Smooth z transition over ±1.5 widths
+  depthTransWidths: 3.0,      // Smooth z transition over ±3.0 widths (aligned with twist)
   frontSign: 1,               // +1: rising strands in front; -1: flips front/back
   textMinCos: 0.35,           // T_s.x > 0.35 * |T_s| (~±70 deg) for text-bearing strands
+  textMinRunU: 0.12,          // Hide any visible text run shorter than 0.12 U
   returnDim: 0.65,            // Return strand surface/edge alpha multiplier
 
   // Band, tip taper & texture mapping

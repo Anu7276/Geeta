@@ -12,13 +12,15 @@ function smoothstep(edge0, edge1, x) {
   return t * t * (3 - 2 * t);
 }
 
+function smootherstep(edge0, edge1, x) {
+  const t = clamp((x - edge0) / (edge1 - edge0), 0, 1);
+  return t * t * t * (t * (t * 6 - 15) + 10);
+}
+
 function lerp(a, b, t) {
   return a + (b - a) * t;
 }
 
-/**
- * Evaluates a 2D centripetal Catmull-Rom segment between p1 and p2 (alpha = 0.5).
- */
 function evalCentripetalCR(p0, p1, p2, p3, t, out) {
   const alpha = 0.5;
   const dist = (a, b) => Math.max(1e-5, Math.hypot(b[0] - a[0], b[1] - a[1]));
@@ -44,9 +46,28 @@ function evalCentripetalCR(p0, p1, p2, p3, t, out) {
   return out;
 }
 
-/**
- * Builds the PerspectiveCamera matching the final-pose (settle=1) render camera.
- */
+function resampleUniform(arr, M) {
+  const n = arr.length;
+  const arc = new Float64Array(n);
+  for (let i = 1; i < n; i++) {
+    arc[i] = arc[i - 1] + Math.hypot(arr[i][0] - arr[i - 1][0], arr[i][1] - arr[i - 1][1]);
+  }
+  const L = arc[n - 1];
+  const out = new Array(M);
+  let ptr = 0;
+  for (let i = 0; i < M; i++) {
+    const s = (L * i) / (M - 1);
+    while (ptr < n - 2 && arc[ptr + 1] < s) ptr++;
+    const denom = Math.max(1e-8, arc[ptr + 1] - arc[ptr]);
+    const f = (s - arc[ptr]) / denom;
+    out[i] = [
+      lerp(arr[ptr][0], arr[ptr + 1][0], f),
+      lerp(arr[ptr][1], arr[ptr + 1][1], f),
+    ];
+  }
+  return { pts: out, length: L };
+}
+
 function makeFinalCamera(viewportW, viewportH, fovDeg) {
   const halfFovRad = THREE.MathUtils.degToRad(fovDeg * 0.5);
   const dist = (viewportH * 0.5) / Math.tan(halfFovRad);
@@ -58,11 +79,6 @@ function makeFinalCamera(viewportW, viewportH, fovDeg) {
   return cam;
 }
 
-/**
- * Pure responsive layout calculator.
- * Scales 1 U = stageW * inkWidthRatio, ensures edge-to-edge bleed using
- * clientWidth, and checks vertical 5% viewport safety.
- */
 export function computeLayout(viewportW, viewportH, stageRect, config = RIBBON_CONFIG, parentRect = null) {
   const vw = Math.max(1, viewportW);
   const vh = Math.max(1, viewportH);
@@ -87,7 +103,6 @@ export function computeLayout(viewportW, viewportH, stageRect, config = RIBBON_C
     ? stageRect.top + stageH * 0.5 - ((parentRect.top || 0) + vh * 0.5)
     : 0;
 
-  // Vertical safety check: path spans y in [-0.172, +0.119] U plus half band width
   let minY_U = Infinity;
   let maxY_U = -Infinity;
   let minX_U = Infinity;
@@ -127,8 +142,8 @@ export function computeLayout(viewportW, viewportH, stageRect, config = RIBBON_C
 
 /**
  * Manages the custom BufferGeometry for the 3D cursive-loop Sanskrit ribbon,
- * with centripetal Catmull-Rom spline, tip fillets, edge-on tip twists,
- * rising/return depth separation, and aTextMask for text-bearing strands.
+ * with curvature-conditioned turns (R >= minRadiusW * width), width limiter,
+ * adaptive curvature-proportional sampling, smootherstep twists, and text mask.
  */
 export class RibbonGeometry {
   constructor(config) {
@@ -138,19 +153,26 @@ export class RibbonGeometry {
     this.totalArcLength = 0;
     this.pathLengthU = 0;
     this.minCurvatureRadiusU = 0;
+    this.minBendRadiusW = 0;
+    this.minProjWidthRatio = 1;
+    this.maxDeviationU = 0;
     this.tipPointsU = [];
+    this.topPointsU = [];
     this.centerlineU = [];
     this.textMaskArr = null;
 
     this.basePos = null;
     this.baseB = null;
     this.baseN = null;
+    this.effHalfW = null;
     this.arcLen = null;
     this.posAttr = null;
     this.uvAttr = null;
     this.arcAttr = null;
     this.widthDirAttr = null;
     this.textMaskAttr = null;
+    this.projWidthAttr = null;
+    this.curvRAttr = null;
 
     this._frameOut = {
       headS: 0,
@@ -164,6 +186,60 @@ export class RibbonGeometry {
     this.rebuild(this.config);
   }
 
+  _allocBuffers(totalSamples) {
+    this.sampleCount = totalSamples;
+    this.basePos = new Float32Array(totalSamples * 3);
+    this.baseB = new Float32Array(totalSamples * 3);
+    this.baseN = new Float32Array(totalSamples * 3);
+    this.effHalfW = new Float32Array(totalSamples);
+    this.arcLen = new Float32Array(totalSamples);
+    this.textMaskArr = new Float32Array(totalSamples);
+
+    const vertCount = totalSamples * 2;
+    const positions = new Float32Array(vertCount * 3);
+    const widthDirs = new Float32Array(vertCount * 3);
+    const uvs = new Float32Array(vertCount * 2);
+    const arcs = new Float32Array(vertCount);
+    const textMasks = new Float32Array(vertCount);
+    const projWidths = new Float32Array(vertCount);
+    const curvRs = new Float32Array(vertCount);
+
+    const indexCount = (totalSamples - 1) * 6;
+    const indices = new Uint16Array(indexCount);
+    let ptr = 0;
+    for (let i = 0; i < totalSamples - 1; i++) {
+      const a = i * 2;
+      const b = a + 1;
+      const c = a + 2;
+      const d = a + 3;
+      indices[ptr++] = a;
+      indices[ptr++] = c;
+      indices[ptr++] = b;
+      indices[ptr++] = b;
+      indices[ptr++] = c;
+      indices[ptr++] = d;
+    }
+
+    this.posAttr = new THREE.BufferAttribute(positions, 3);
+    this.posAttr.setUsage(THREE.DynamicDrawUsage);
+    this.widthDirAttr = new THREE.BufferAttribute(widthDirs, 3);
+    this.widthDirAttr.setUsage(THREE.DynamicDrawUsage);
+    this.uvAttr = new THREE.BufferAttribute(uvs, 2);
+    this.arcAttr = new THREE.BufferAttribute(arcs, 1);
+    this.textMaskAttr = new THREE.BufferAttribute(textMasks, 1);
+    this.projWidthAttr = new THREE.BufferAttribute(projWidths, 1);
+    this.curvRAttr = new THREE.BufferAttribute(curvRs, 1);
+
+    this.geometry.setAttribute("position", this.posAttr);
+    this.geometry.setAttribute("aWidthDir", this.widthDirAttr);
+    this.geometry.setAttribute("uv", this.uvAttr);
+    this.geometry.setAttribute("aArc", this.arcAttr);
+    this.geometry.setAttribute("aTextMask", this.textMaskAttr);
+    this.geometry.setAttribute("aProjWidthRatio", this.projWidthAttr);
+    this.geometry.setAttribute("aCurvR", this.curvRAttr);
+    this.geometry.setIndex(new THREE.BufferAttribute(indices, 1));
+  }
+
   rebuild(nextConfig) {
     if (nextConfig) {
       this.config = { ...this.config, ...nextConfig };
@@ -174,193 +250,173 @@ export class RibbonGeometry {
     const uScale = uDesign * layoutScale;
     const widthDesign = cfg.widthDesign ?? cfg.width;
     const widthU = widthDesign / uScale;
-    const totalSamples = Math.max(120, Math.round(cfg.sampleCount || 720));
-    const needsRealloc = totalSamples !== this.sampleCount;
-    this.sampleCount = totalSamples;
 
-    if (needsRealloc) {
-      this.basePos = new Float32Array(totalSamples * 3);
-      this.baseB = new Float32Array(totalSamples * 3);
-      this.baseN = new Float32Array(totalSamples * 3);
-      this.arcLen = new Float32Array(totalSamples);
-      this.textMaskArr = new Float32Array(totalSamples);
-
-      const vertCount = totalSamples * 2;
-      const positions = new Float32Array(vertCount * 3);
-      const widthDirs = new Float32Array(vertCount * 3);
-      const uvs = new Float32Array(vertCount * 2);
-      const arcs = new Float32Array(vertCount);
-      const textMasks = new Float32Array(vertCount);
-
-      const indexCount = (totalSamples - 1) * 6;
-      const indices = new Uint16Array(indexCount);
-      let ptr = 0;
-      for (let i = 0; i < totalSamples - 1; i++) {
-        const a = i * 2;
-        const b = a + 1;
-        const c = a + 2;
-        const d = a + 3;
-        indices[ptr++] = a;
-        indices[ptr++] = c;
-        indices[ptr++] = b;
-        indices[ptr++] = b;
-        indices[ptr++] = c;
-        indices[ptr++] = d;
-      }
-
-      this.posAttr = new THREE.BufferAttribute(positions, 3);
-      this.posAttr.setUsage(THREE.DynamicDrawUsage);
-      this.widthDirAttr = new THREE.BufferAttribute(widthDirs, 3);
-      this.widthDirAttr.setUsage(THREE.DynamicDrawUsage);
-      this.uvAttr = new THREE.BufferAttribute(uvs, 2);
-      this.arcAttr = new THREE.BufferAttribute(arcs, 1);
-      this.textMaskAttr = new THREE.BufferAttribute(textMasks, 1);
-
-      this.geometry.setAttribute("position", this.posAttr);
-      this.geometry.setAttribute("aWidthDir", this.widthDirAttr);
-      this.geometry.setAttribute("uv", this.uvAttr);
-      this.geometry.setAttribute("aArc", this.arcAttr);
-      this.geometry.setAttribute("aTextMask", this.textMaskAttr);
-      this.geometry.setIndex(new THREE.BufferAttribute(indices, 1));
-    }
-
-    // 1. Build filleted control points in U + tangent lead-in / lead-out extensions
+    // 1. Raw centripetal Catmull-Rom through the 67 sketch waypoints
     const raw = cfg.waypoints;
-    const tipSet = new Set(cfg.tipIndices || [15, 35, 57]);
-    const filletDist = cfg.tipFilletMult * widthU;
-    const ctrl = [];
-    const tipMarkerIndices = [];
+    const pS = [2 * raw[0][0] - raw[1][0], 2 * raw[0][1] - raw[1][1]];
+    const pE = [2 * raw[raw.length - 1][0] - raw[raw.length - 2][0], 2 * raw[raw.length - 1][1] - raw[raw.length - 2][1]];
+    const padded = [pS, ...raw, pE];
 
-    for (let i = 0; i < raw.length; i++) {
-      if (tipSet.has(i) && i > 0 && i < raw.length - 1) {
-        const prev = raw[i - 1];
-        const v = raw[i];
-        const next = raw[i + 1];
-        const dIn = Math.hypot(prev[0] - v[0], prev[1] - v[1]) || 1;
-        const dOut = Math.hypot(next[0] - v[0], next[1] - v[1]) || 1;
-        const trimIn = Math.min(filletDist, dIn * 0.45);
-        const trimOut = Math.min(filletDist, dOut * 0.45);
-
-        const q1 = [v[0] + ((prev[0] - v[0]) / dIn) * trimIn, v[1] + ((prev[1] - v[1]) / dIn) * trimIn];
-        const q2 = [v[0] + ((next[0] - v[0]) / dOut) * trimOut, v[1] + ((next[1] - v[1]) / dOut) * trimOut];
-        const qMid = [
-          lerp(0.5 * (q1[0] + q2[0]), v[0], 0.5),
-          lerp(0.5 * (q1[1] + q2[1]), v[1], 0.5),
-        ];
-        ctrl.push(q1);
-        tipMarkerIndices.push(ctrl.length);
-        ctrl.push(qMid);
-        ctrl.push(q2);
-      } else {
-        ctrl.push([raw[i][0], raw[i][1]]);
-      }
-    }
-
-    // Extend first and last segments along their tangents beyond visible edges
-    const first = ctrl[0];
-    const second = ctrl[1];
-    const tStartX = second[0] - first[0];
-    const tStartY = second[1] - first[1];
-    const tStartLen = Math.hypot(tStartX, tStartY) || 1;
-    const targetStartX = cfg.leadInStartX ?? -1.2;
-    const extStartDist = Math.max(0.15, (first[0] - targetStartX) / Math.max(0.2, tStartX / tStartLen));
-    const pLeadIn = [
-      first[0] - (tStartX / tStartLen) * extStartDist,
-      first[1] - (tStartY / tStartLen) * extStartDist,
-    ];
-
-    const last = ctrl[ctrl.length - 1];
-    const prevLast = ctrl[ctrl.length - 2];
-    const tEndX = last[0] - prevLast[0];
-    const tEndY = last[1] - prevLast[1];
-    const tEndLen = Math.hypot(tEndX, tEndY) || 1;
-    const targetEndX = cfg.leadOutEndX ?? 1.2;
-    const extEndDist = Math.max(0.15, (targetEndX - last[0]) / Math.max(0.2, tEndX / tEndLen));
-    const pLeadOut = [
-      last[0] + (tEndX / tEndLen) * extEndDist,
-      last[1] + (tEndY / tEndLen) * extEndDist,
-    ];
-
-    const fullCtrl = [pLeadIn, ...ctrl, pLeadOut];
-    const shiftedTips = tipMarkerIndices.map((idx) => idx + 1);
-
-    // Phantom endpoints for Catmull-Rom
-    const phantomStart = [
-      2 * fullCtrl[0][0] - fullCtrl[1][0],
-      2 * fullCtrl[0][1] - fullCtrl[1][1],
-    ];
-    const phantomEnd = [
-      2 * fullCtrl[fullCtrl.length - 1][0] - fullCtrl[fullCtrl.length - 2][0],
-      2 * fullCtrl[fullCtrl.length - 1][1] - fullCtrl[fullCtrl.length - 2][1],
-    ];
-    const padded = [phantomStart, ...fullCtrl, phantomEnd];
-
-    // 2. Dense centripetal Catmull-Rom sampling + arc length table
-    const SUB = 36;
-    const segCount = fullCtrl.length - 1;
-    const densePts = new Float32Array((segCount * SUB + 1) * 2);
-    const denseArc = new Float32Array(segCount * SUB + 1);
+    const SUB = 14;
+    const denseRaw = [];
     const outPt = [0, 0];
-    const tipArcs = [];
-
-    let dIdx = 0;
-    let accum = 0;
-    for (let seg = 0; seg < segCount; seg++) {
-      const p0 = padded[seg];
-      const p1 = padded[seg + 1];
-      const p2 = padded[seg + 2];
-      const p3 = padded[seg + 3];
-
-      if (shiftedTips.includes(seg + 1)) {
-        tipArcs.push(accum);
-      }
-
-      const steps = seg === segCount - 1 ? SUB + 1 : SUB;
-      for (let k = 0; k < steps; k++) {
-        const t = k / SUB;
-        evalCentripetalCR(p0, p1, p2, p3, t, outPt);
-        densePts[dIdx * 2] = outPt[0];
-        densePts[dIdx * 2 + 1] = outPt[1];
-        if (dIdx > 0) {
-          const dx = outPt[0] - densePts[(dIdx - 1) * 2];
-          const dy = outPt[1] - densePts[(dIdx - 1) * 2 + 1];
-          accum += Math.hypot(dx, dy);
-        }
-        denseArc[dIdx] = accum;
-        dIdx++;
+    for (let seg = 0; seg < raw.length - 1; seg++) {
+      for (let k = 0; k < SUB; k++) {
+        evalCentripetalCR(padded[seg], padded[seg + 1], padded[seg + 2], padded[seg + 3], k / SUB, outPt);
+        denseRaw.push([outPt[0], outPt[1]]);
       }
     }
+    denseRaw.push([raw[raw.length - 1][0], raw[raw.length - 1][1]]);
 
-    const totalArcU = accum;
-    this.pathLengthU = totalArcU;
-    this.tipPointsU = shiftedTips.map((idx) => fullCtrl[idx]);
+    // 2. Condition curvature via angle-diffusion so R(s) >= minRadiusW * widthU
+    const M = 600;
+    const { pts: baseUniform, length: L_core } = resampleUniform(denseRaw, M);
+    const ds = L_core / (M - 1);
+    const targetR = (cfg.minRadiusW ?? 0.8) * widthU * 1.07;
+    const maxDTheta = ds / Math.max(1e-4, targetR);
 
-    // 3. Uniform arc-length resampling to totalSamples
-    const sampleU = new Float32Array(totalSamples * 2);
-    let ptrD = 0;
-    for (let i = 0; i < totalSamples; i++) {
-      const targetS = (i / (totalSamples - 1)) * totalArcU;
-      while (ptrD < dIdx - 2 && denseArc[ptrD + 1] < targetS) {
-        ptrD++;
+    const theta = new Float64Array(M - 1);
+    for (let i = 0; i < M - 1; i++) {
+      let ang = Math.atan2(baseUniform[i + 1][1] - baseUniform[i][1], baseUniform[i + 1][0] - baseUniform[i][0]);
+      if (i > 0) {
+        while (ang - theta[i - 1] > Math.PI) ang -= Math.PI * 2;
+        while (ang - theta[i - 1] < -Math.PI) ang += Math.PI * 2;
       }
-      const s0 = denseArc[ptrD];
-      const s1 = denseArc[ptrD + 1];
-      const frac = s1 > s0 ? (targetS - s0) / (s1 - s0) : 0;
-      sampleU[i * 2] = lerp(densePts[ptrD * 2], densePts[(ptrD + 1) * 2], frac);
-      sampleU[i * 2 + 1] = lerp(densePts[ptrD * 2 + 1], densePts[(ptrD + 1) * 2 + 1], frac);
-      this.arcLen[i] = targetS * uScale;
+      theta[i] = ang;
+    }
+
+    for (let it = 0; it < 480; it++) {
+      let changed = false;
+      for (let i = 0; i < theta.length - 1; i++) {
+        const d = theta[i + 1] - theta[i];
+        if (Math.abs(d) > maxDTheta * 0.98) {
+          changed = true;
+          const excess = d - Math.sign(d) * maxDTheta * 0.96;
+          theta[i] += 0.45 * excess;
+          theta[i + 1] -= 0.45 * excess;
+        }
+      }
+      if (!changed) break;
+    }
+
+    const corePts = new Array(M);
+    corePts[0] = [baseUniform[0][0], baseUniform[0][1]];
+    for (let i = 0; i < M - 1; i++) {
+      corePts[i + 1] = [
+        corePts[i][0] + ds * Math.cos(theta[i]),
+        corePts[i][1] + ds * Math.sin(theta[i]),
+      ];
+    }
+
+    // Align endpoints smoothly to original start/end
+    const exOrig = baseUniform[M - 1][0] - baseUniform[0][0];
+    const eyOrig = baseUniform[M - 1][1] - baseUniform[0][1];
+    const exRec = corePts[M - 1][0] - corePts[0][0];
+    const eyRec = corePts[M - 1][1] - corePts[0][1];
+    const sx = Math.abs(exRec) > 1e-5 ? exOrig / exRec : 1;
+    const sy = Math.abs(eyRec) > 1e-5 ? eyOrig / eyRec : 1;
+    for (let i = 0; i < M; i++) {
+      corePts[i][0] = baseUniform[0][0] + (corePts[i][0] - baseUniform[0][0]) * sx;
+      corePts[i][1] = baseUniform[0][1] + (corePts[i][1] - baseUniform[0][1]) * sy;
+    }
+
+    // Measure max deviation from original sketch waypoints
+    let maxDev = 0;
+    for (let w = 0; w < raw.length; w++) {
+      let minD = Infinity;
+      for (let i = 0; i < M; i++) {
+        const d = Math.hypot(corePts[i][0] - raw[w][0], corePts[i][1] - raw[w][1]);
+        if (d < minD) minD = d;
+      }
+      if (minD > maxDev) maxDev = minD;
+    }
+    this.maxDeviationU = maxDev;
+
+    // 3. Extend lead-in and lead-out tangentially beyond visible edges
+    const tStartX = corePts[1][0] - corePts[0][0];
+    const tStartY = corePts[1][1] - corePts[0][1];
+    const tStartL = Math.hypot(tStartX, tStartY) || 1;
+    const extStart = Math.max(0.15, (corePts[0][0] - (cfg.leadInStartX ?? -1.2)) / Math.max(0.2, tStartX / tStartL));
+    const leadInSteps = 30;
+    const leadInPts = [];
+    for (let k = leadInSteps; k >= 1; k--) {
+      const f = (k / leadInSteps) * extStart;
+      leadInPts.push([corePts[0][0] - (tStartX / tStartL) * f, corePts[0][1] - (tStartY / tStartL) * f]);
+    }
+
+    const tEndX = corePts[M - 1][0] - corePts[M - 2][0];
+    const tEndY = corePts[M - 1][1] - corePts[M - 2][1];
+    const tEndL = Math.hypot(tEndX, tEndY) || 1;
+    const extEnd = Math.max(0.15, ((cfg.leadOutEndX ?? 1.2) - corePts[M - 1][0]) / Math.max(0.2, tEndX / tEndL));
+    const leadOutSteps = 30;
+    const leadOutPts = [];
+    for (let k = 1; k <= leadOutSteps; k++) {
+      const f = (k / leadOutSteps) * extEnd;
+      leadOutPts.push([corePts[M - 1][0] + (tEndX / tEndL) * f, corePts[M - 1][1] + (tEndY / tEndL) * f]);
+    }
+
+    const fullPts = [...leadInPts, ...corePts, ...leadOutPts];
+
+    // 4. Adaptive curvature-proportional resampling (900..1200 samples, >= 16 per 90°)
+    const F = fullPts.length;
+    const fArc = new Float64Array(F);
+    const fKappa = new Float64Array(F);
+    for (let i = 1; i < F; i++) {
+      fArc[i] = fArc[i - 1] + Math.hypot(fullPts[i][0] - fullPts[i - 1][0], fullPts[i][1] - fullPts[i - 1][1]);
+    }
+    for (let i = 1; i < F - 1; i++) {
+      const ax = fullPts[i][0] - fullPts[i - 1][0];
+      const ay = fullPts[i][1] - fullPts[i - 1][1];
+      const bx = fullPts[i + 1][0] - fullPts[i][0];
+      const by = fullPts[i + 1][1] - fullPts[i][1];
+      const la = Math.hypot(ax, ay) || 1e-5;
+      const lb = Math.hypot(bx, by) || 1e-5;
+      const ang = Math.acos(clamp((ax * bx + ay * by) / (la * lb), -1, 1));
+      fKappa[i] = ang / (0.5 * (la + lb));
+    }
+
+    const totalArcU = fArc[F - 1];
+    this.pathLengthU = totalArcU;
+
+    const samplesPerRad = (cfg.samplesPer90Deg ?? 18) / (Math.PI * 0.5);
+    const baseDensity = (cfg.minSamples ?? 900) / Math.max(1e-4, totalArcU);
+    const weightCum = new Float64Array(F);
+    for (let i = 1; i < F; i++) {
+      const segLen = fArc[i] - fArc[i - 1];
+      const kAvg = 0.5 * (fKappa[i] + fKappa[i - 1]);
+      const density = Math.max(baseDensity * 0.75, baseDensity * 0.75 + kAvg * samplesPerRad);
+      weightCum[i] = weightCum[i - 1] + density * segLen;
+    }
+
+    const totalSamples = clamp(Math.round(weightCum[F - 1]), cfg.minSamples ?? 900, cfg.maxSamples ?? 1200);
+    if (totalSamples !== this.sampleCount) {
+      this._allocBuffers(totalSamples);
+    }
+
+    const sampleU = new Float32Array(totalSamples * 2);
+    let ptrF = 0;
+    const totalW = weightCum[F - 1];
+    for (let i = 0; i < totalSamples; i++) {
+      const targetW = (totalW * i) / (totalSamples - 1);
+      while (ptrF < F - 2 && weightCum[ptrF + 1] < targetW) ptrF++;
+      const denom = Math.max(1e-8, weightCum[ptrF + 1] - weightCum[ptrF]);
+      const frac = (targetW - weightCum[ptrF]) / denom;
+      sampleU[i * 2] = lerp(fullPts[ptrF][0], fullPts[ptrF + 1][0], frac);
+      sampleU[i * 2 + 1] = lerp(fullPts[ptrF][1], fullPts[ptrF + 1][1], frac);
+      const sU = lerp(fArc[ptrF], fArc[ptrF + 1], frac);
+      this.arcLen[i] = sU * uScale;
     }
     this.totalArcLength = totalArcU * uScale;
+
     this.centerlineU = [];
     for (let i = 0; i < totalSamples; i += 4) {
       this.centerlineU.push([sampleU[i * 2], sampleU[i * 2 + 1]]);
     }
 
-    // 4. Compute tangent in XY, min curvature radius, depth z(s), and frames B, N
+    // 5. Compute tangent, curvature R(s), and width limiter w_eff(s)
     const txArr = new Float32Array(totalSamples);
     const tyArr = new Float32Array(totalSamples);
-    let minCurvR = Infinity;
-    const dsU = totalArcU / (totalSamples - 1);
+    const curvRU = new Float32Array(totalSamples);
 
     for (let i = 0; i < totalSamples; i++) {
       const iPrev = Math.max(0, i - 1);
@@ -372,18 +428,66 @@ export class RibbonGeometry {
       tyArr[i] = dy / len;
     }
 
-    for (let i = 1; i < totalSamples - 1; i++) {
-      const dtx = txArr[i + 1] - txArr[i - 1];
-      const dty = tyArr[i + 1] - tyArr[i - 1];
-      const kappa = Math.hypot(dtx, dty) / (2 * dsU);
-      if (kappa > 1e-4) {
-        const r = 1 / kappa;
-        if (r < minCurvR) minCurvR = r;
-      }
+    let minR = Infinity;
+    for (let i = 0; i < totalSamples; i++) {
+      const iPrev = Math.max(0, i - 1);
+      const iNext = Math.min(totalSamples - 1, i + 1);
+      const dot = clamp(txArr[iPrev] * txArr[iNext] + tyArr[iPrev] * tyArr[iNext], -1, 1);
+      const ang = Math.acos(dot);
+      const dsLocal = Math.max(1e-6, (this.arcLen[iNext] - this.arcLen[iPrev]) / uScale);
+      const rU = ang > 1e-5 ? dsLocal / ang : 1e6;
+      curvRU[i] = rU;
+      if (rU < minR) minR = rU;
     }
-    this.minCurvatureRadiusU = minCurvR === Infinity ? 0 : minCurvR;
+    this.minCurvatureRadiusU = minR;
+    this.minBendRadiusW = minR / widthU;
 
-    // Depth z(s): +A on rising strands, -A on return strands, smooth across crossings
+    // Width limiter w_eff(s) = max(0.55*w0, min(w0, 1.6*R(s))) smoothed over ±1 band width
+    const rawW = new Float32Array(totalSamples);
+    for (let i = 0; i < totalSamples; i++) {
+      rawW[i] = Math.max(0.55 * widthU, Math.min(widthU, 1.6 * curvRU[i]));
+    }
+    const smoothR = widthDesign;
+    for (let i = 0; i < totalSamples; i++) {
+      let sum = 0;
+      let wt = 0;
+      const s0 = this.arcLen[i];
+      for (let j = i; j >= 0 && s0 - this.arcLen[j] <= smoothR; j--) {
+        const w = 1 - (s0 - this.arcLen[j]) / smoothR;
+        sum += rawW[j] * w;
+        wt += w;
+      }
+      for (let j = i + 1; j < totalSamples && this.arcLen[j] - s0 <= smoothR; j++) {
+        const w = 1 - (this.arcLen[j] - s0) / smoothR;
+        sum += rawW[j] * w;
+        wt += w;
+      }
+      this.effHalfW[i] = 0.5 * (sum / Math.max(1e-5, wt)) * uScale;
+    }
+
+    // 6. Locate closest arc positions for the 3 bottom tips & 3 loop tops
+    const findClosestArc = (wp) => {
+      let bestI = 0;
+      let bestD = Infinity;
+      for (let i = 0; i < totalSamples; i++) {
+        const d = Math.hypot(sampleU[i * 2] - wp[0], sampleU[i * 2 + 1] - wp[1]);
+        if (d < bestD) {
+          bestD = d;
+          bestI = i;
+        }
+      }
+      return bestI;
+    };
+
+    const tipIndices = (cfg.tipIndices || [15, 35, 57]).map((idx) => findClosestArc(raw[idx]));
+    const topIndices = (cfg.topIndices || [9, 26, 48]).map((idx) => findClosestArc(raw[idx]));
+    this.tipPointsU = tipIndices.map((idx) => [sampleU[idx * 2], sampleU[idx * 2 + 1]]);
+    this.topPointsU = topIndices.map((idx) => [sampleU[idx * 2], sampleU[idx * 2 + 1]]);
+
+    const tipArcs = tipIndices.map((idx) => this.arcLen[idx]);
+    const topArcs = topIndices.map((idx) => this.arcLen[idx]);
+
+    // 7. Depth z(s) aligned with turns (±3.0 widths) & smootherstep twist (50° tips, 25° tops over ±3.5 widths)
     const crossArcs = [];
     for (let i = 1; i < totalSamples; i++) {
       if ((txArr[i - 1] >= 0 && txArr[i] < 0) || (txArr[i - 1] < 0 && txArr[i] >= 0)) {
@@ -391,7 +495,7 @@ export class RibbonGeometry {
       }
     }
     const depthAmp = cfg.depthAmpU * uScale;
-    const depthTrans = Math.max(1, cfg.depthTransWidths * widthDesign);
+    const depthTrans = Math.max(1, (cfg.depthTransWidths ?? 3.0) * widthDesign);
     const frontSign = cfg.frontSign ?? 1;
 
     for (let i = 0; i < totalSamples; i++) {
@@ -402,21 +506,24 @@ export class RibbonGeometry {
         if (d < minDist) minDist = d;
       }
       const signed = (txArr[i] >= 0 ? 1 : -1) * minDist;
-      const z = frontSign * depthAmp * (2 * smoothstep(-depthTrans, depthTrans, signed) - 1);
+      const z = frontSign * depthAmp * (2 * smootherstep(-depthTrans, depthTrans, signed) - 1);
 
       this.basePos[i * 3] = sampleU[i * 2] * uScale;
       this.basePos[i * 3 + 1] = sampleU[i * 2 + 1] * uScale;
       this.basePos[i * 3 + 2] = z;
     }
 
-    // Frames: n = rot90(T) in screen plane, rotated about T by tau(s) -> 90° at tips
     const baseTilt = cfg.baseTiltDeg * DEG2RAD;
-    const tipEdgeOnLen = Math.max(1, cfg.tipEdgeOnWidths * widthDesign);
-    const tipArcsDesign = tipArcs.map((a) => a * uScale);
+    const tipPeak = (cfg.tipTwistDeg ?? 50) * DEG2RAD;
+    const topPeak = (cfg.topTwistDeg ?? 25) * DEG2RAD;
+    const twistHalfSpan = Math.max(1, (cfg.twistWidths ?? 3.5) * widthDesign);
 
     const tangent = new THREE.Vector3();
     const binormal = new THREE.Vector3();
     const normal = new THREE.Vector3();
+    const projWidthArr = this.projWidthAttr.array;
+    const curvRAttrArr = this.curvRAttr.array;
+    let minProjRatio = 1.0;
 
     for (let i = 0; i < totalSamples; i++) {
       const iPrev = Math.max(0, i - 1);
@@ -427,21 +534,24 @@ export class RibbonGeometry {
         this.basePos[iNext * 3 + 2] - this.basePos[iPrev * 3 + 2]
       ).normalize();
 
-      // In-plane normal rot90(T): (-ty, tx, 0) -> points UP on rightward strands
       const nx = -tyArr[i];
       const ny = txArr[i];
 
-      let tipWeight = 0;
       const s = this.arcLen[i];
-      for (let k = 0; k < tipArcsDesign.length; k++) {
-        const w = 1 - smoothstep(0, tipEdgeOnLen, Math.abs(s - tipArcsDesign[k]));
-        if (w > tipWeight) tipWeight = w;
+      let tipW = 0;
+      for (let k = 0; k < tipArcs.length; k++) {
+        const w = 1 - smootherstep(0, twistHalfSpan, Math.abs(s - tipArcs[k]));
+        if (w > tipW) tipW = w;
       }
-      const tau = lerp(baseTilt, Math.PI * 0.5, tipWeight);
+      let topW = 0;
+      for (let k = 0; k < topArcs.length; k++) {
+        const w = 1 - smootherstep(0, twistHalfSpan, Math.abs(s - topArcs[k]));
+        if (w > topW) topW = w;
+      }
+      const tau = Math.max(lerp(baseTilt, tipPeak, tipW), lerp(baseTilt, topPeak, topW));
       const ct = Math.cos(tau);
       const st = Math.sin(tau);
 
-      // Rotate n around T (approx in-plane): B = n*cos(tau) + (0,0,1)*sin(tau), orthogonalized
       binormal.set(nx * ct, ny * ct, st);
       binormal.addScaledVector(tangent, -binormal.dot(tangent)).normalize();
       normal.crossVectors(tangent, binormal).normalize();
@@ -453,9 +563,19 @@ export class RibbonGeometry {
       this.baseN[i * 3] = normal.x;
       this.baseN[i * 3 + 1] = normal.y;
       this.baseN[i * 3 + 2] = normal.z;
-    }
 
-    // 5. Text-bearing strands (T_s.x > 0.35 * |T_s| with hysteresis) from final pose
+      const projRatio = Math.max(0, ct * ((this.effHalfW[i] * 2) / widthDesign));
+      if (projRatio < minProjRatio) minProjRatio = projRatio;
+      projWidthArr[i * 2] = projRatio;
+      projWidthArr[i * 2 + 1] = projRatio;
+
+      const rInWidths = curvRU[i] / widthU;
+      curvRAttrArr[i * 2] = rInWidths;
+      curvRAttrArr[i * 2 + 1] = rInWidths;
+    }
+    this.minProjWidthRatio = minProjRatio;
+
+    // 8. Text-bearing strands: T_s.x > 0.35*|T_s|, hidden where R < 2.5*width, hide runs < 0.12 U
     const vw = cfg.viewportW || 1920;
     const vh = cfg.viewportH || 900;
     const scaleS = cfg.s || 1;
@@ -491,6 +611,22 @@ export class RibbonGeometry {
       isText[i] = prevText;
     }
 
+    // Hide any visible text run shorter than 0.12 U
+    const minRunLen = (cfg.textMinRunU ?? 0.12) * uScale;
+    let runStart = -1;
+    for (let i = 0; i <= totalSamples; i++) {
+      const active = i < totalSamples && isText[i] === 1 && curvRU[i] >= 2.2 * widthU;
+      if (active && runStart === -1) {
+        runStart = i;
+      } else if (!active && runStart !== -1) {
+        const runLen = this.arcLen[i - 1] - this.arcLen[runStart];
+        if (runLen < minRunLen) {
+          for (let j = runStart; j < i; j++) isText[j] = 0;
+        }
+        runStart = -1;
+      }
+    }
+
     const maskBoundaries = [];
     for (let i = 1; i < totalSamples; i++) {
       if (isText[i] !== isText[i - 1]) {
@@ -521,9 +657,14 @@ export class RibbonGeometry {
         if (d < minDist) minDist = d;
       }
       const signedD = (isText[i] ? 1 : -1) * minDist;
-      const m = maskBoundaries.length > 0
+      let m = maskBoundaries.length > 0
         ? smoothstep(-halfMaskTrans, halfMaskTrans, signedD)
         : (isText[i] ? 1.0 : 0.0);
+
+      // Hide glyphs near turns: 1 - smoothstep(1/(3.2*w), 1/(2.0*w), kappa)
+      const kw = widthU / Math.max(1e-5, curvRU[i]);
+      const turnFade = 1 - smoothstep(1 / 3.2, 1 / 2.0, kw);
+      m *= turnFade;
 
       this.textMaskArr[i] = m;
       maskArr[i * 2] = m;
@@ -533,6 +674,8 @@ export class RibbonGeometry {
     this.uvAttr.needsUpdate = true;
     this.arcAttr.needsUpdate = true;
     this.textMaskAttr.needsUpdate = true;
+    this.projWidthAttr.needsUpdate = true;
+    this.curvRAttr.needsUpdate = true;
     this.geometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0, 0), 4000);
   }
 
@@ -543,7 +686,6 @@ export class RibbonGeometry {
     const settleScale = lerp(cfg.settleScale ?? 1.10, 1.0, clamp(settle, 0, 1));
 
     const fullW = cfg.widthDesign ?? cfg.width;
-    const halfFull = fullW * 0.5;
     const tipTaperLen = Math.max(1, fullW * cfg.tipTaperFrac);
 
     const posArr = this.posAttr.array;
@@ -562,7 +704,7 @@ export class RibbonGeometry {
     for (let i = 0; i < this.sampleCount; i++) {
       const s = this.arcLen[i];
       const taper = smoothstep(0, tipTaperLen, headS - s);
-      const halfW = halfFull * taper;
+      const halfW = this.effHalfW[i] * taper;
 
       const i3 = i * 3;
       const px = this.basePos[i3] * settleScale;
@@ -578,7 +720,6 @@ export class RibbonGeometry {
       const nz = this.baseN[i3 + 2];
 
       if (idleEnabled) {
-        // Subtle breathing of z (<= 0.01 U) and twist (<= 3 deg), no 2D layout drift
         pz += zAmp * Math.sin(phase + s * 0.0025);
         const twist = maxTwist * Math.sin(phase * 0.85 + s * 0.0017);
         const ct = Math.cos(twist);
