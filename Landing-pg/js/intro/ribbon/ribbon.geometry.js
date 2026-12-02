@@ -703,11 +703,13 @@ export class RibbonGeometry {
       const i0 = findWpArc(r.start);
       const i1 = findWpArc(r.end);
       const fromEdge = idx === 0 && cfg.bleedEdges && cfg.textRunAFromEdge;
+      const toEdge = Boolean(r.toEdge && cfg.bleedEdges);
       return {
         s0: fromEdge ? this.sIn : this.arcLen[i0],
-        s1: this.arcLen[i1],
+        s1: toEdge ? this.sOut : this.arcLen[i1],
         flip: r.flip ? 1.0 : 0.0,
         fromEdge,
+        toEdge,
         i0,
         i1,
       };
@@ -737,8 +739,10 @@ export class RibbonGeometry {
         const rr = runArcRanges[k];
         const leftStart = rr.fromEdge ? rr.s0 : rr.s0 - fadeW;
         const leftEnd = rr.fromEdge ? rr.s0 + fadeW : rr.s0;
-        if (s >= leftStart && s <= rr.s1 + fadeW) {
-          const m = smoothstep(leftStart, leftEnd, s) * (1 - smoothstep(rr.s1, rr.s1 + fadeW, s));
+        const rightStart = rr.toEdge ? rr.s1 - fadeW : rr.s1;
+        const rightEnd = rr.toEdge ? rr.s1 : rr.s1 + fadeW;
+        if (s >= leftStart && s <= rightEnd) {
+          const m = smoothstep(leftStart, leftEnd, s) * (1 - smoothstep(rightStart, rightEnd, s));
           if (m > mask) {
             mask = m;
             flip = rr.flip;

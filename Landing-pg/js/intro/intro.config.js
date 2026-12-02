@@ -29,4 +29,8 @@ export const CONFIG = {
   ribbonGlintSec: 1.0,
   ribbonHoldSec: 0.6,             // hold after the ribbon completes, before exit
   ribbonFadeOutFrac: 0.5,         // ribbon fades over this fraction of exitSec, like the flute
+
+  spaceEnabled: true,
+  spaceRevealSec: 2.2,
+  spaceRevealEase: "power2.out",
 };

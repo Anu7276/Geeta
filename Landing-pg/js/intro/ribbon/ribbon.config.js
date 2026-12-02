@@ -48,11 +48,12 @@ export const RIBBON_CONFIG = {
   zStartU: -0.10,
   zSpanU: 0.06,
 
-  // Three text runs only (1.2w fade at both ends)
+  // Four text runs (1.2w fade at ends; Run A from left edge, Run D to right edge)
   textRuns: [
     { name: "Run A", start: 1.3, end: 4.6, flip: 0 },
     { name: "Run B", start: 17.3, end: 21.0, flip: 0 },
     { name: "Run C", start: 34.0, end: 37.3, flip: 1 },
+    { name: "Run D", start: 43.2, end: 48.2, flip: 0, toEdge: true },
   ],
   textFadeWidths: 1.2,
 

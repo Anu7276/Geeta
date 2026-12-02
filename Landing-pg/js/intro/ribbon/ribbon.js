@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { RIBBON_CONFIG } from "./ribbon.config.js";
 import { RibbonGeometry, computeLayout } from "./ribbon.geometry.js";
 import { createRibbonTexture } from "./ribbon.texture.js";
+import { createSpaceBackground } from "../space/space.js";
 
 const DEG2RAD = Math.PI / 180;
 
@@ -501,7 +502,13 @@ export function createRibbon({ stage, config = {} }) {
 
   backScene.add(backGroup);
 
+  const space = cfg.spaceEnabled ? createSpaceBackground() : null;
+  if (space) {
+    backScene.add(space.group);
+  }
+
   const animState = { head: 0, settle: 0, glint: 0 };
+  let spaceRevealVal = 0;
   let idleEnabled = false;
   let idleTime = 0;
   let totalTime = 0;
@@ -541,6 +548,10 @@ export function createRibbon({ stage, config = {} }) {
 
     if (tier === "low" && idleEnabled) {
       idleEnabled = false;
+    }
+
+    if (space) {
+      space.setQualityTier(tier);
     }
 
     if (currentLayout) {
@@ -654,6 +665,9 @@ export function createRibbon({ stage, config = {} }) {
     }
 
     updateAmbientDust(frameInfo);
+    if (space) {
+      space.update(dt, exitGlowFade);
+    }
 
     backRenderer.render(backScene, camera);
     if (frontRenderer && frontScene) {
@@ -696,7 +710,8 @@ export function createRibbon({ stage, config = {} }) {
     totalTime += dt;
 
     const marqueeActive = isMarqueeActive();
-    const continuous = marqueeActive || (idleEnabled && qualityTier !== "low");
+    const spaceActive = Boolean(space && spaceRevealVal > 0.001);
+    const continuous = marqueeActive || spaceActive || (idleEnabled && qualityTier !== "low");
 
     if (continuous) {
       if (qualityTier === "low") {
@@ -794,8 +809,12 @@ export function createRibbon({ stage, config = {} }) {
     baseCamDist = (height * 0.5) / Math.tan(halfFovRad);
     camera.aspect = width / height;
     camera.near = Math.max(10, baseCamDist * 0.05);
-    camera.far = baseCamDist + 4000;
+    camera.far = baseCamDist + 5000;
     camera.updateProjectionMatrix();
+
+    if (space) {
+      space.resize(width, height, baseCamDist, cfg.fovDeg, currentDpr);
+    }
 
     const dx = stageRect.left + stageRect.width * 0.5 - (parentRect.left + width * 0.5);
     const dy = stageRect.top + stageRect.height * 0.5 - (parentRect.top + height * 0.5);
@@ -822,7 +841,7 @@ export function createRibbon({ stage, config = {} }) {
   resizeObserver.observe(stage);
 
   function onVisibilityChange() {
-    if (!document.hidden && (idleEnabled || isMarqueeActive() || needsRender)) {
+    if (!document.hidden && (idleEnabled || isMarqueeActive() || (space && spaceRevealVal > 0.001) || needsRender)) {
       lastTickTime = performance.now();
       lastLowRenderTime = performance.now();
       attachTicker();
@@ -932,6 +951,14 @@ export function createRibbon({ stage, config = {} }) {
       requestRender();
     },
 
+    setSpaceReveal(v) {
+      spaceRevealVal = clamp(v, 0, 1);
+      if (space) {
+        space.setReveal(spaceRevealVal);
+      }
+      requestRender();
+    },
+
     getLayout() {
       return {
         ...currentLayout,
@@ -970,6 +997,7 @@ export function createRibbon({ stage, config = {} }) {
 
       ribbonGeom.dispose();
       pGeom.dispose();
+      if (space) space.dispose();
       for (let i = 0; i < ribbonMaterials.length; i++) ribbonMaterials[i].dispose();
       for (let i = 0; i < haloMaterials.length; i++) haloMaterials[i].dispose();
       backParticleMat.dispose();

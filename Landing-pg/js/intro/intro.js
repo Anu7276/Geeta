@@ -170,7 +170,10 @@ export function playIntro(rootEl = document.body, { onComplete } = {}) {
       let ribbon = null;
       if (ribbonModule && typeof ribbonModule.createRibbon === "function") {
         try {
-          const candidate = ribbonModule.createRibbon({ stage });
+          const candidate = ribbonModule.createRibbon({
+            stage,
+            config: { spaceEnabled: CONFIG.spaceEnabled },
+          });
           if (candidate && candidate.backCanvas) {
             ribbon = candidate;
           }
@@ -475,6 +478,20 @@ export function playIntro(rootEl = document.body, { onComplete } = {}) {
             .to(R, { settle: 1, duration: CONFIG.ribbonSettleSec, ease: CONFIG.ribbonSettleEase, onUpdate: push }, settleStart)
             .to(R, { glint: 1, duration: CONFIG.ribbonGlintSec, ease: "power1.inOut", onUpdate: push }, glintStart);
 
+          if (CONFIG.spaceEnabled) {
+            const S = { reveal: 0 };
+            exitTimeline.to(
+              S,
+              {
+                reveal: 1,
+                duration: CONFIG.spaceRevealSec,
+                ease: CONFIG.spaceRevealEase,
+                onUpdate: () => ribbon.setSpaceReveal?.(S.reveal),
+              },
+              ribbonStart
+            );
+          }
+
           exitTimeline.call(() => ribbon.setIdle(true), null, ribbonEnd);
         }
 
@@ -583,6 +600,7 @@ export function playIntro(rootEl = document.body, { onComplete } = {}) {
             gsap.set(fluteImg, { x: 0, opacity: 1 });
             if (ribbon) {
               ribbon.setState({ head: 1, settle: 1, glint: 1 });
+              ribbon.setSpaceReveal?.(1);
               ribbon.setIdle(true);
             }
             tl.seek("exit");
@@ -594,6 +612,7 @@ export function playIntro(rootEl = document.body, { onComplete } = {}) {
               gsap.set(fluteImg, { x: 0, opacity: 1 });
               if (ribbon) {
                 ribbon.setState({ head: 1, settle: 1, glint: 1 });
+              ribbon.setSpaceReveal?.(1);
                 ribbon.setIdle(true);
               }
               exitTimeline.seek("exit");
