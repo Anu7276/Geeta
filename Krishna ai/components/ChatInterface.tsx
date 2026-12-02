@@ -113,6 +113,7 @@ const COPY = {
     speakReplies: "Speak replies",
     stopVoice: "Stop",
     testVoice: "Test voice (EN + HI)",
+    preparingVoice: "Krishna is preparing his voice...",
     voiceUnavailable: "Voice unavailable right now — continuing in text.",
     errorFallback: "Could not reach Krishna right now. Please try again in a moment.",
   },
@@ -136,6 +137,7 @@ const COPY = {
     speakReplies: "आवाज़ में सुनें",
     stopVoice: "रोकें",
     testVoice: "आवाज़ जाँचें (EN + HI)",
+    preparingVoice: "कृष्ण अपनी आवाज़ तैयार कर रहे हैं...",
     voiceUnavailable: "आवाज़ अभी उपलब्ध नहीं है — पाठ में बातचीत जारी है।",
     errorFallback: "अभी उत्तर प्राप्त नहीं हो सका। कृपया कुछ क्षण बाद पुनः प्रयास करें।",
   },
@@ -432,6 +434,7 @@ export default function ChatInterface() {
       }
 
       try {
+        const sendStartMs = performance.now();
         const res = await fetch("/api/chat", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -466,6 +469,12 @@ export default function ChatInterface() {
           return;
         }
 
+        const isCrisis = res.headers.get("x-krishna-crisis") === "true";
+        const shouldSpeak = speakReplies && !isCrisis;
+        if (shouldSpeak) {
+          voice.startStreamSession(language, sendStartMs);
+        }
+
         const reader = res.body.getReader();
         const decoder = new TextDecoder("utf-8");
         let fullText = "";
@@ -475,7 +484,13 @@ export default function ChatInterface() {
           if (done) break;
           const chunk = decoder.decode(value, { stream: true });
           if (chunk) {
+            if (!fullText && shouldSpeak) {
+              voice.markFirstToken();
+            }
             fullText += chunk;
+            if (shouldSpeak) {
+              voice.pushStreamText(fullText);
+            }
             setMessages((prev) =>
               prev.map((m) =>
                 m.id === assistantId ? { ...m, content: fullText } : m
@@ -486,6 +501,9 @@ export default function ChatInterface() {
 
         const tail = decoder.decode();
         if (tail) {
+          if (!fullText && shouldSpeak) {
+            voice.markFirstToken();
+          }
           fullText += tail;
           setMessages((prev) =>
             prev.map((m) =>
@@ -497,11 +515,11 @@ export default function ChatInterface() {
         if (!fullText.trim()) {
           setMessages((prev) => prev.filter((m) => m.id !== assistantId));
           setErrorText(COPY[language].errorFallback);
-        } else if (
-          speakReplies &&
-          res.headers.get("x-krishna-crisis") !== "true"
-        ) {
-          void voice.speak(fullText, language);
+          if (shouldSpeak) {
+            voice.finishStreamSession("", true);
+          }
+        } else if (shouldSpeak) {
+          voice.finishStreamSession(fullText, false);
         }
       } catch (err) {
         if ((err as Error).name !== "AbortError") {
@@ -785,6 +803,23 @@ export default function ChatInterface() {
           amplitude={voice.amplitude}
         />
         <p className="mt-0.5 text-xs tracking-wide text-[#A8B0C4]">{t.subtitle}</p>
+        {speakReplies && voice.isPreparing && !voice.isSpeaking && (
+          <p className="mt-1 text-[11px] text-[#59E3D0]/90 animate-pulse">
+            {t.preparingVoice}
+          </p>
+        )}
+        {process.env.NODE_ENV !== "production" && voice.timings && (
+          <div className="mx-auto mt-1.5 inline-flex flex-wrap items-center justify-center gap-x-3 gap-y-0.5 rounded-lg border border-white/10 bg-[#0D142B]/85 px-2.5 py-1 text-[10px] font-mono text-[#A8B0C4]">
+            <span>t_first_token: {voice.timings.t_first_token ?? "-"}ms</span>
+            <span>t_first_sentence: {voice.timings.t_first_sentence ?? "-"}ms</span>
+            <span>
+              t_tts: {voice.timings.t_tts_server ?? "-"}ms srv / {voice.timings.t_tts_rtt ?? "-"}ms rtt
+            </span>
+            <span className="text-[#59E3D0]">
+              t_audio_start: {voice.timings.t_audio_start ?? "-"}ms
+            </span>
+          </div>
+        )}
         {voice.voiceUnavailable && !voiceNoticeDismissed && (
           <div className="mx-auto mt-1.5 inline-flex items-center gap-2 rounded-full border border-white/10 bg-[#0D142B]/90 px-3 py-0.5 text-[11px] text-[#A8B0C4]">
             <span>{t.voiceUnavailable}</span>

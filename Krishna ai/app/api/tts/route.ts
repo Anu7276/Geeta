@@ -80,12 +80,22 @@ export async function POST(req: Request): Promise<Response> {
   }
 
   try {
-    const wavBuffer = await synthesizeKrishnaSpeech(trimmed, language);
-    return new Response(new Uint8Array(wavBuffer), {
+    const { wav, serverApiMs, cached } = await synthesizeKrishnaSpeech(
+      trimmed,
+      language
+    );
+    if (process.env.NODE_ENV !== "production") {
+      console.info(
+        `[api/tts] model=${GEMINI_TTS_MODEL} lang=${language} chars=${trimmed.length} bytes=${wav.length} serverApiMs=${serverApiMs} cached=${cached}`
+      );
+    }
+    return new Response(new Uint8Array(wav), {
       status: 200,
       headers: {
         "Content-Type": "audio/wav",
         "Cache-Control": "no-store",
+        "X-TTS-Server-Ms": String(serverApiMs),
+        "X-TTS-Cached": cached ? "1" : "0",
       },
     });
   } catch (error) {
@@ -95,7 +105,8 @@ export async function POST(req: Request): Promise<Response> {
         : null;
     const rawMsg = error instanceof Error ? error.message : String(error);
     const apiKey = process.env.GEMINI_API_KEY?.trim() ?? "";
-    const redacted = apiKey.length > 4 ? rawMsg.split(apiKey).join("[REDACTED]") : rawMsg;
+    const redacted =
+      apiKey.length > 4 ? rawMsg.split(apiKey).join("[REDACTED]") : rawMsg;
     console.error("[api/tts] Synthesis failed:", {
       model: GEMINI_TTS_MODEL,
       apiKeyExists: Boolean(apiKey),

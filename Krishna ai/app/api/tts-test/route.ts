@@ -10,13 +10,18 @@ export async function GET(): Promise<Response> {
   }
 
   try {
-    const wav = await synthesizeKrishnaSpeech("Hello my friend", "en");
+    const { wav, serverApiMs, cached } = await synthesizeKrishnaSpeech(
+      "Hello my friend",
+      "en"
+    );
     return Response.json({
       model: GEMINI_TTS_MODEL,
       voice: GEMINI_TTS_VOICE,
       apiKeyExists: Boolean(process.env.GEMINI_API_KEY?.trim()),
       status: "ok",
       httpStatus: 200,
+      serverApiMs,
+      cached,
       error: null,
       audioByteLength: wav.length,
       hasRiffHeader: wav.subarray(0, 4).toString("ascii") === "RIFF",
