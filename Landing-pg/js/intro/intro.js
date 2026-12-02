@@ -84,7 +84,9 @@ export function playIntro(rootEl = document.body, { onComplete } = {}) {
     });
 
     function startIntroAnimation(ribbonModule) {
-      // 5.1 Setup: Lock body scroll and hide real cursor
+      // 5.1 Setup: Lock html + body scroll and hide real cursor
+      const prevHtmlOverflow = document.documentElement.style.overflow;
+      document.documentElement.style.overflow = "hidden";
       document.body.classList.add("intro-active");
 
       // Create full-screen fixed overlay
@@ -397,6 +399,7 @@ export function playIntro(rootEl = document.body, { onComplete } = {}) {
           overlay.parentNode.removeChild(overlay);
         }
         document.body.classList.remove("intro-active");
+        document.documentElement.style.overflow = prevHtmlOverflow;
         document.documentElement.classList.remove("intro-pending");
 
         if (typeof onComplete === "function") {

@@ -115,8 +115,8 @@ export async function createRibbonTexture(config, maxAnisotropy = 8) {
 
   const metrics = ctx.measureText(mantraText);
   const textW = metrics.width;
-  const lotusSize = Math.round(texHeight * 0.46);
-  const gap = Math.max(40, (texWidth - textW - lotusSize) * 0.5);
+  const lotusSize = Math.round(texHeight * 0.50);
+  const gap = Math.max(32, (texWidth - textW - lotusSize) * 0.5);
 
   // Center the [mantra + gap + lotus] pattern seamlessly across the tile
   const startX = gap * 0.5;

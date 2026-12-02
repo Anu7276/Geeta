@@ -2,7 +2,6 @@ import * as THREE from "three";
 import { RIBBON_CONFIG } from "./ribbon.config.js";
 
 const DEG2RAD = Math.PI / 180;
-const RAD2DEG = 180 / Math.PI;
 
 function clamp(v, min, max) {
   return Math.min(Math.max(v, min), max);
@@ -13,38 +12,62 @@ function smoothstep(edge0, edge1, x) {
   return t * t * (3 - 2 * t);
 }
 
+function smootherstep(edge0, edge1, x) {
+  const t = clamp((x - edge0) / (edge1 - edge0), 0, 1);
+  return t * t * t * (t * (t * 6 - 15) + 10);
+}
+
 function lerp(a, b, t) {
   return a + (b - a) * t;
 }
 
-/**
- * Builds the combined rotation matrix: Rx(tilt) -> Rz(roll) -> Ry(yaw).
- */
-function buildHelixRotation(cfg) {
-  const mTilt = new THREE.Matrix4().makeRotationX(cfg.tiltDeg * DEG2RAD);
-  const mRoll = new THREE.Matrix4().makeRotationZ(cfg.rollDeg * DEG2RAD);
-  const mYaw = new THREE.Matrix4().makeRotationY(cfg.yawDeg * DEG2RAD);
-  return new THREE.Matrix4().multiplyMatrices(mYaw, mRoll).multiply(mTilt);
-}
+function evalCentripetalCR(p0, p1, p2, p3, t, out) {
+  const alpha = 0.5;
+  const dist = (a, b) => Math.max(1e-5, Math.hypot(b[0] - a[0], b[1] - a[1]));
+  const t0 = 0;
+  const t1 = t0 + Math.pow(dist(p0, p1), alpha);
+  const t2 = t1 + Math.pow(dist(p1, p2), alpha);
+  const t3 = t2 + Math.pow(dist(p2, p3), alpha);
 
-/**
- * Evaluates a point on the helical coil in design units.
- */
-function evalCoilPoint(u, loops, theta0, reachX, pitch, ry, rz, centerOffsetY, rotMat, out) {
-  const theta = theta0 + Math.PI * 2 * loops * u;
-  const xl = -reachX + pitch * ((theta - theta0) / (Math.PI * 2));
-  const env = 0.8 + 0.2 * Math.sin(Math.PI * u);
-  const yl = ry * env * Math.sin(theta);
-  const zl = rz * env * Math.cos(theta);
+  const u = lerp(t1, t2, t);
+  const interp = (a, b, ta, tb) => {
+    const w = (u - ta) / (tb - ta);
+    return [lerp(a[0], b[0], w), lerp(a[1], b[1], w)];
+  };
 
-  out.set(xl, yl, zl).applyMatrix4(rotMat);
-  out.y += centerOffsetY;
+  const A1 = interp(p0, p1, t0, t1);
+  const A2 = interp(p1, p2, t1, t2);
+  const A3 = interp(p2, p3, t2, t3);
+  const B1 = interp(A1, A2, t0, t2);
+  const B2 = interp(A2, A3, t1, t3);
+  const C = interp(B1, B2, t1, t2);
+  out[0] = C[0];
+  out[1] = C[1];
   return out;
 }
 
-/**
- * Builds the PerspectiveCamera matching the final-pose (settle=1) render camera.
- */
+function resampleUniform(arr, M) {
+  const n = arr.length;
+  const arc = new Float64Array(n);
+  for (let i = 1; i < n; i++) {
+    arc[i] = arc[i - 1] + Math.hypot(arr[i][0] - arr[i - 1][0], arr[i][1] - arr[i - 1][1]);
+  }
+  const L = arc[n - 1];
+  const out = new Array(M);
+  let ptr = 0;
+  for (let i = 0; i < M; i++) {
+    const s = (L * i) / (M - 1);
+    while (ptr < n - 2 && arc[ptr + 1] < s) ptr++;
+    const denom = Math.max(1e-8, arc[ptr + 1] - arc[ptr]);
+    const f = (s - arc[ptr]) / denom;
+    out[i] = [
+      lerp(arr[ptr][0], arr[ptr + 1][0], f),
+      lerp(arr[ptr][1], arr[ptr + 1][1], f),
+    ];
+  }
+  return { pts: out, length: L };
+}
+
 function makeFinalCamera(viewportW, viewportH, fovDeg) {
   const halfFovRad = THREE.MathUtils.degToRad(fovDeg * 0.5);
   const dist = (viewportH * 0.5) / Math.tan(halfFovRad);
@@ -56,109 +79,22 @@ function makeFinalCamera(viewportW, viewportH, fovDeg) {
   return cam;
 }
 
-/**
- * Projects coil samples (including ±halfWidth along the band frame B)
- * through the real PerspectiveCamera and returns screen-space bounding box in CSS px.
- */
-function measureCoilScreenBbox({
-  viewportW,
-  viewportH,
-  s,
-  dx,
-  dy,
-  loops,
-  reachX,
-  pitch,
-  ry,
-  rz,
-  centerOffsetY,
-  halfWidthDesign,
-  rotMat,
-  cam,
-  cfg,
-}) {
-  const axis = new THREE.Vector3(1, 0, 0).applyMatrix4(rotMat).normalize();
-  const N = 180;
-  const pts = [];
-  for (let i = 0; i < N; i++) {
-    const p = new THREE.Vector3();
-    evalCoilPoint(
-      i / (N - 1),
-      loops,
-      cfg.theta0,
-      reachX,
-      pitch,
-      ry,
-      rz,
-      centerOffsetY,
-      rotMat,
-      p
-    );
-    pts.push(p);
-  }
-
-  let minX = Infinity;
-  let maxX = -Infinity;
-  let minY = Infinity;
-  let maxY = -Infinity;
-
-  const tangent = new THREE.Vector3();
-  const binormal = new THREE.Vector3();
-  const edgePt = new THREE.Vector3();
-
-  for (let i = 0; i < N; i++) {
-    const prev = pts[Math.max(0, i - 1)];
-    const next = pts[Math.min(N - 1, i + 1)];
-    tangent.subVectors(next, prev).normalize();
-    binormal.copy(axis).addScaledVector(tangent, -axis.dot(tangent)).normalize();
-
-    for (const sign of [-1, 1]) {
-      edgePt.copy(pts[i]).addScaledVector(binormal, sign * halfWidthDesign);
-      edgePt.multiplyScalar(s);
-      edgePt.x += dx;
-      edgePt.y -= dy;
-      edgePt.project(cam);
-
-      const sx = (edgePt.x * 0.5 + 0.5) * viewportW;
-      const sy = (-edgePt.y * 0.5 + 0.5) * viewportH;
-      if (sx < minX) minX = sx;
-      if (sx > maxX) maxX = sx;
-      if (sy < minY) minY = sy;
-      if (sy > maxY) maxY = sy;
-    }
-  }
-
-  return { minX, maxX, minY, maxY };
-}
-
-/**
- * Pure responsive layout calculator with measured perspective vertical band fit.
- * Solves vertical scale (vs) and centerOffsetY so the final-pose coil bbox
- * fills [textCenterY - bandTopRatio*stageH, textCenterY + bandBottomRatio*stageH].
- */
 export function computeLayout(viewportW, viewportH, stageRect, config = RIBBON_CONFIG, parentRect = null) {
   const vw = Math.max(1, viewportW);
   const vh = Math.max(1, viewportH);
   const stageW = Math.max(1, stageRect?.width || 1000);
   const stageH = Math.max(1, stageRect?.height || stageW * (1942 / 6237));
   const s = stageW / 1000;
-  const textHalf = config.textHalf;
-  const viewHalf = (vw * 0.5) / s;
+  const uDesign = 1000 * config.inkWidthRatio;
 
-  const loops = vw < config.mobileBreakpointPx ? config.mobileLoops : config.desktopLoops;
-  const reachX = clamp(
-    viewHalf * config.reachRatio,
-    textHalf * config.reachMinMult,
-    textHalf * config.reachMaxMult
-  );
-  const pitch = (2 * reachX) / Math.max(0.5, loops);
-
-  const widthPx = clamp(config.widthStageRatio * stageW, config.widthMinPx, config.widthMaxPx);
+  const widthPx = clamp(stageW * config.inkWidthRatio * config.widthU, config.widthMinPx, config.widthMaxPx);
   const widthDesign = widthPx / s;
-  const halfW = widthDesign * 0.5;
+  const widthU = widthDesign / uDesign;
+  const tileWorldLength = config.tileWidthMult * widthDesign;
 
-  const leadInStartX = -(viewHalf + 2 * widthDesign);
-  const leadOutEndX = +(viewHalf + 2 * widthDesign);
+  const viewHalfU = (vw * 0.5) / (stageW * config.inkWidthRatio);
+  const leadInStartX = -(viewHalfU + 2 * widthU);
+  const leadOutEndX = +(viewHalfU + 2 * widthU);
 
   const dx = parentRect && stageRect?.left !== undefined
     ? stageRect.left + stageW * 0.5 - ((parentRect.left || 0) + vw * 0.5)
@@ -167,90 +103,21 @@ export function computeLayout(viewportW, viewportH, stageRect, config = RIBBON_C
     ? stageRect.top + stageH * 0.5 - ((parentRect.top || 0) + vh * 0.5)
     : 0;
 
-  const textCenterY = vh * 0.5 + dy;
-  const bandTopPx = Math.max(2, textCenterY - config.bandTopRatio * stageH);
-  const bandBottomPx = Math.min(vh - 2, textCenterY + config.bandBottomRatio * stageH);
-  const bandHeightPx = Math.max(10, bandBottomPx - bandTopPx);
-  const bandCenterY = 0.5 * (bandTopPx + bandBottomPx);
-
-  const cam = makeFinalCamera(vw, vh, config.fovDeg);
-  const rotMat = buildHelixRotation(config);
-
-  // Pass 1: measure coil span at vs=1.0, offset=0
-  const m0 = measureCoilScreenBbox({
-    viewportW: vw,
-    viewportH: vh,
-    s,
-    dx,
-    dy,
-    loops,
-    reachX,
-    pitch,
-    ry: config.ry,
-    rz: config.rz,
-    centerOffsetY: 0,
-    halfWidthDesign: halfW,
-    rotMat,
-    cam,
-    cfg: config,
-  });
-
-  const coilSpan0 = Math.max(1, m0.maxY - m0.minY - widthPx);
-  const targetSpan = Math.max(1, bandHeightPx - widthPx);
-  let vs = clamp(targetSpan / coilSpan0, config.vsMin, config.vsMax);
-
-  // Pass 2: iterative refinement (2 steps) for vs and centerOffsetY to fill band within ±3%
-  let centerOffsetY = 0;
-  let finalBbox = m0;
-  for (let iter = 0; iter < 3; iter++) {
-    finalBbox = measureCoilScreenBbox({
-      viewportW: vw,
-      viewportH: vh,
-      s,
-      dx,
-      dy,
-      loops,
-      reachX,
-      pitch,
-      ry: config.ry * vs,
-      rz: config.rz * vs,
-      centerOffsetY,
-      halfWidthDesign: halfW,
-      rotMat,
-      cam,
-      cfg: config,
-    });
-
-    const curH = Math.max(1, finalBbox.maxY - finalBbox.minY);
-    const curCenter = 0.5 * (finalBbox.minY + finalBbox.maxY);
-    centerOffsetY += -(bandCenterY - curCenter) / s;
-
-    const spanErr = (bandHeightPx - widthPx) / Math.max(1, curH - widthPx);
-    vs = clamp(vs * spanErr, config.vsMin, config.vsMax);
+  let minY_U = Infinity;
+  let maxY_U = -Infinity;
+  let minX_U = Infinity;
+  let maxX_U = -Infinity;
+  for (const [wx, wy] of config.waypoints) {
+    if (wx < minX_U) minX_U = wx;
+    if (wx > maxX_U) maxX_U = wx;
+    if (wy < minY_U) minY_U = wy;
+    if (wy > maxY_U) maxY_U = wy;
   }
-
-  finalBbox = measureCoilScreenBbox({
-    viewportW: vw,
-    viewportH: vh,
-    s,
-    dx,
-    dy,
-    loops,
-    reachX,
-    pitch,
-    ry: config.ry * vs,
-    rz: config.rz * vs,
-    centerOffsetY,
-    halfWidthDesign: halfW,
-    rotMat,
-    cam,
-    cfg: config,
-  });
-
-  const ry = config.ry * vs;
-  const rz = config.rz * vs;
-  const topMarginPx = finalBbox.minY - bandTopPx;
-  const bottomMarginPx = bandBottomPx - finalBbox.maxY;
+  const extentTopPx = (maxY_U + widthU * 0.5) * uDesign * s;
+  const extentBotPx = (-minY_U + widthU * 0.5) * uDesign * s;
+  const maxAllowedPx = vh * (0.5 - config.safeMarginFrac);
+  const maxExtentPx = Math.max(extentTopPx, extentBotPx, 1);
+  const layoutScale = maxExtentPx > maxAllowedPx ? maxAllowedPx / maxExtentPx : 1.0;
 
   return {
     viewportW: vw,
@@ -260,37 +127,23 @@ export function computeLayout(viewportW, viewportH, stageRect, config = RIBBON_C
     s,
     dx,
     dy,
-    viewHalf,
-    loops,
-    reachX,
-    pitch,
-    vs,
-    ry,
-    rz,
-    centerOffsetY,
+    uDesign,
+    viewHalfU,
     widthPx,
     widthDesign,
+    widthU,
+    tileWorldLength,
     leadInStartX,
     leadOutEndX,
-    bandTopPx,
-    bandBottomPx,
-    bandHeightPx,
-    measuredBbox: {
-      minX: finalBbox.minX,
-      maxX: finalBbox.maxX,
-      minY: finalBbox.minY,
-      maxY: finalBbox.maxY,
-      topMarginPx,
-      bottomMarginPx,
-      topMarginPct: (topMarginPx / bandHeightPx) * 100,
-      bottomMarginPct: (bottomMarginPx / bandHeightPx) * 100,
-    },
+    layoutScale,
+    bboxU: { minX: minX_U, maxX: maxX_U, minY: minY_U, maxY: maxY_U },
   };
 }
 
 /**
- * Manages the custom BufferGeometry for the 3D helical Sanskrit ribbon,
- * including per-sample screen-space orientation (aFlip) and switching masks (aMask).
+ * Manages the custom BufferGeometry for the 3D cursive-loop Sanskrit ribbon,
+ * with curvature-conditioned turns (R >= minRadiusW * width), width limiter,
+ * adaptive curvature-proportional sampling, smootherstep twists, and text mask.
  */
 export class RibbonGeometry {
   constructor(config) {
@@ -298,19 +151,28 @@ export class RibbonGeometry {
     this.geometry = new THREE.BufferGeometry();
     this.sampleCount = 0;
     this.totalArcLength = 0;
-    this.avgStrandAngleDeg = 0;
-    this.switchingPointCount = 0;
+    this.pathLengthU = 0;
+    this.minCurvatureRadiusU = 0;
+    this.minBendRadiusW = 0;
+    this.minProjWidthRatio = 1;
+    this.maxDeviationU = 0;
+    this.tipPointsU = [];
+    this.topPointsU = [];
+    this.centerlineU = [];
+    this.textMaskArr = null;
 
     this.basePos = null;
     this.baseB = null;
     this.baseN = null;
+    this.effHalfW = null;
     this.arcLen = null;
     this.posAttr = null;
     this.uvAttr = null;
     this.arcAttr = null;
     this.widthDirAttr = null;
-    this.flipAttr = null;
-    this.maskAttr = null;
+    this.textMaskAttr = null;
+    this.projWidthAttr = null;
+    this.curvRAttr = null;
 
     this._frameOut = {
       headS: 0,
@@ -324,182 +186,344 @@ export class RibbonGeometry {
     this.rebuild(this.config);
   }
 
+  _allocBuffers(totalSamples) {
+    this.sampleCount = totalSamples;
+    this.basePos = new Float32Array(totalSamples * 3);
+    this.baseB = new Float32Array(totalSamples * 3);
+    this.baseN = new Float32Array(totalSamples * 3);
+    this.effHalfW = new Float32Array(totalSamples);
+    this.arcLen = new Float32Array(totalSamples);
+    this.textMaskArr = new Float32Array(totalSamples);
+
+    const vertCount = totalSamples * 2;
+    const positions = new Float32Array(vertCount * 3);
+    const widthDirs = new Float32Array(vertCount * 3);
+    const uvs = new Float32Array(vertCount * 2);
+    const arcs = new Float32Array(vertCount);
+    const textMasks = new Float32Array(vertCount);
+    const projWidths = new Float32Array(vertCount);
+    const curvRs = new Float32Array(vertCount);
+
+    const indexCount = (totalSamples - 1) * 6;
+    const indices = new Uint16Array(indexCount);
+    let ptr = 0;
+    for (let i = 0; i < totalSamples - 1; i++) {
+      const a = i * 2;
+      const b = a + 1;
+      const c = a + 2;
+      const d = a + 3;
+      indices[ptr++] = a;
+      indices[ptr++] = c;
+      indices[ptr++] = b;
+      indices[ptr++] = b;
+      indices[ptr++] = c;
+      indices[ptr++] = d;
+    }
+
+    this.posAttr = new THREE.BufferAttribute(positions, 3);
+    this.posAttr.setUsage(THREE.DynamicDrawUsage);
+    this.widthDirAttr = new THREE.BufferAttribute(widthDirs, 3);
+    this.widthDirAttr.setUsage(THREE.DynamicDrawUsage);
+    this.uvAttr = new THREE.BufferAttribute(uvs, 2);
+    this.arcAttr = new THREE.BufferAttribute(arcs, 1);
+    this.textMaskAttr = new THREE.BufferAttribute(textMasks, 1);
+    this.projWidthAttr = new THREE.BufferAttribute(projWidths, 1);
+    this.curvRAttr = new THREE.BufferAttribute(curvRs, 1);
+
+    this.geometry.setAttribute("position", this.posAttr);
+    this.geometry.setAttribute("aWidthDir", this.widthDirAttr);
+    this.geometry.setAttribute("uv", this.uvAttr);
+    this.geometry.setAttribute("aArc", this.arcAttr);
+    this.geometry.setAttribute("aTextMask", this.textMaskAttr);
+    this.geometry.setAttribute("aProjWidthRatio", this.projWidthAttr);
+    this.geometry.setAttribute("aCurvR", this.curvRAttr);
+    this.geometry.setIndex(new THREE.BufferAttribute(indices, 1));
+  }
+
   rebuild(nextConfig) {
     if (nextConfig) {
       this.config = { ...this.config, ...nextConfig };
     }
     const cfg = this.config;
-    const rotMat = buildHelixRotation(cfg);
+    const uDesign = cfg.uDesign ?? 1000 * cfg.inkWidthRatio;
+    const layoutScale = cfg.layoutScale ?? 1.0;
+    const uScale = uDesign * layoutScale;
+    const widthDesign = cfg.widthDesign ?? cfg.width;
+    const widthU = widthDesign / uScale;
 
-    const leadInSamples = Math.max(10, Math.round(cfg.leadInSamples));
-    const leadOutSamples = Math.max(10, Math.round(cfg.leadOutSamples));
-    const coilSamples = Math.max(60, Math.round(cfg.loops * cfg.samplesPerLoop));
-    const totalSamples = leadInSamples + coilSamples + leadOutSamples;
-    const needsRealloc = totalSamples !== this.sampleCount;
-    this.sampleCount = totalSamples;
+    // 1. Raw centripetal Catmull-Rom through the 67 sketch waypoints
+    const raw = cfg.waypoints;
+    const pS = [2 * raw[0][0] - raw[1][0], 2 * raw[0][1] - raw[1][1]];
+    const pE = [2 * raw[raw.length - 1][0] - raw[raw.length - 2][0], 2 * raw[raw.length - 1][1] - raw[raw.length - 2][1]];
+    const padded = [pS, ...raw, pE];
 
-    if (needsRealloc) {
-      this.basePos = new Float32Array(totalSamples * 3);
-      this.baseB = new Float32Array(totalSamples * 3);
-      this.baseN = new Float32Array(totalSamples * 3);
-      this.arcLen = new Float32Array(totalSamples);
-
-      const vertCount = totalSamples * 2;
-      const positions = new Float32Array(vertCount * 3);
-      const widthDirs = new Float32Array(vertCount * 3);
-      const uvs = new Float32Array(vertCount * 2);
-      const arcs = new Float32Array(vertCount);
-      const flips = new Float32Array(vertCount * 2);
-      const masks = new Float32Array(vertCount);
-
-      const indexCount = (totalSamples - 1) * 6;
-      const indices = new Uint16Array(indexCount);
-      let ptr = 0;
-      for (let i = 0; i < totalSamples - 1; i++) {
-        const a = i * 2;
-        const b = a + 1;
-        const c = a + 2;
-        const d = a + 3;
-        indices[ptr++] = a;
-        indices[ptr++] = c;
-        indices[ptr++] = b;
-        indices[ptr++] = b;
-        indices[ptr++] = c;
-        indices[ptr++] = d;
+    const SUB = 14;
+    const denseRaw = [];
+    const outPt = [0, 0];
+    for (let seg = 0; seg < raw.length - 1; seg++) {
+      for (let k = 0; k < SUB; k++) {
+        evalCentripetalCR(padded[seg], padded[seg + 1], padded[seg + 2], padded[seg + 3], k / SUB, outPt);
+        denseRaw.push([outPt[0], outPt[1]]);
       }
-
-      this.posAttr = new THREE.BufferAttribute(positions, 3);
-      this.posAttr.setUsage(THREE.DynamicDrawUsage);
-      this.widthDirAttr = new THREE.BufferAttribute(widthDirs, 3);
-      this.widthDirAttr.setUsage(THREE.DynamicDrawUsage);
-      this.uvAttr = new THREE.BufferAttribute(uvs, 2);
-      this.arcAttr = new THREE.BufferAttribute(arcs, 1);
-      this.flipAttr = new THREE.BufferAttribute(flips, 2);
-      this.maskAttr = new THREE.BufferAttribute(masks, 1);
-
-      this.geometry.setAttribute("position", this.posAttr);
-      this.geometry.setAttribute("aWidthDir", this.widthDirAttr);
-      this.geometry.setAttribute("uv", this.uvAttr);
-      this.geometry.setAttribute("aArc", this.arcAttr);
-      this.geometry.setAttribute("aFlip", this.flipAttr);
-      this.geometry.setAttribute("aMask", this.maskAttr);
-      this.geometry.setIndex(new THREE.BufferAttribute(indices, 1));
     }
+    denseRaw.push([raw[raw.length - 1][0], raw[raw.length - 1][1]]);
 
-    const reachX = cfg.reachX ?? 520;
-    const pitch = cfg.pitch ?? (2 * reachX) / cfg.loops;
-    const centerOffsetY = cfg.centerOffsetY ?? 0;
+    // 2. Condition curvature via angle-diffusion so R(s) >= minRadiusW * widthU
+    const M = 600;
+    const { pts: baseUniform, length: L_core } = resampleUniform(denseRaw, M);
+    const ds = L_core / (M - 1);
+    const targetR = (cfg.minRadiusW ?? 0.8) * widthU * 1.07;
+    const maxDTheta = ds / Math.max(1e-4, targetR);
 
-    // 1a. Coil endpoints & tangents
-    const p0 = new THREE.Vector3();
-    const p0Eps = new THREE.Vector3();
-    evalCoilPoint(0, cfg.loops, cfg.theta0, reachX, pitch, cfg.ry, cfg.rz, centerOffsetY, rotMat, p0);
-    evalCoilPoint(1e-4, cfg.loops, cfg.theta0, reachX, pitch, cfg.ry, cfg.rz, centerOffsetY, rotMat, p0Eps);
-    const t0 = p0Eps.sub(p0).normalize();
-
-    const p1 = new THREE.Vector3();
-    const p1Eps = new THREE.Vector3();
-    evalCoilPoint(1, cfg.loops, cfg.theta0, reachX, pitch, cfg.ry, cfg.rz, centerOffsetY, rotMat, p1);
-    evalCoilPoint(1 - 1e-4, cfg.loops, cfg.theta0, reachX, pitch, cfg.ry, cfg.rz, centerOffsetY, rotMat, p1Eps);
-    const t1 = p1.clone().sub(p1Eps).normalize();
-
-    // 1b. Lead-in Hermite
-    const leadInX = cfg.leadInStartX ?? -1150;
-    const pIn = new THREE.Vector3(leadInX, p0.y + 30, p0.z - 60);
-    const chordIn = Math.max(200, p0.distanceTo(pIn));
-    const m0In = new THREE.Vector3(1, -0.05, 0.08).normalize().multiplyScalar(chordIn * 0.85);
-    const m1In = t0.clone().multiplyScalar(chordIn * 0.85);
-
-    const tmp = new THREE.Vector3();
-    for (let i = 0; i < leadInSamples; i++) {
-      const t = i / leadInSamples;
-      const t2 = t * t;
-      const t3 = t2 * t;
-      const h00 = 2 * t3 - 3 * t2 + 1;
-      const h10 = t3 - 2 * t2 + t;
-      const h01 = -2 * t3 + 3 * t2;
-      const h11 = t3 - t2;
-
-      tmp.set(
-        h00 * pIn.x + h10 * m0In.x + h01 * p0.x + h11 * m1In.x,
-        h00 * pIn.y + h10 * m0In.y + h01 * p0.y + h11 * m1In.y,
-        h00 * pIn.z + h10 * m0In.z + h01 * p0.z + h11 * m1In.z
-      );
-      this.basePos[i * 3] = tmp.x;
-      this.basePos[i * 3 + 1] = tmp.y;
-      this.basePos[i * 3 + 2] = tmp.z;
-    }
-
-    // 1c. Coil samples
-    for (let j = 0; j < coilSamples; j++) {
-      const u = j / (coilSamples - 1);
-      evalCoilPoint(u, cfg.loops, cfg.theta0, reachX, pitch, cfg.ry, cfg.rz, centerOffsetY, rotMat, tmp);
-      const idx = (leadInSamples + j) * 3;
-      this.basePos[idx] = tmp.x;
-      this.basePos[idx + 1] = tmp.y;
-      this.basePos[idx + 2] = tmp.z;
-    }
-
-    // 1d. Symmetric lead-out Hermite
-    const leadOutX = cfg.leadOutEndX ?? 1150;
-    const pOut = new THREE.Vector3(leadOutX, p1.y - 25, p1.z + 40);
-    const chordOut = Math.max(200, pOut.distanceTo(p1));
-    const m0Out = t1.clone().multiplyScalar(chordOut * 0.85);
-    const m1Out = new THREE.Vector3(1, -0.05, 0.08).normalize().multiplyScalar(chordOut * 0.85);
-
-    const outOffset = leadInSamples + coilSamples;
-    for (let k = 0; k < leadOutSamples; k++) {
-      const t = (k + 1) / leadOutSamples;
-      const t2 = t * t;
-      const t3 = t2 * t;
-      const h00 = 2 * t3 - 3 * t2 + 1;
-      const h10 = t3 - 2 * t2 + t;
-      const h01 = -2 * t3 + 3 * t2;
-      const h11 = t3 - t2;
-
-      tmp.set(
-        h00 * p1.x + h10 * m0Out.x + h01 * pOut.x + h11 * m1Out.x,
-        h00 * p1.y + h10 * m0Out.y + h01 * pOut.y + h11 * m1Out.y,
-        h00 * p1.z + h10 * m0Out.z + h01 * pOut.z + h11 * m1Out.z
-      );
-      const idx = (outOffset + k) * 3;
-      this.basePos[idx] = tmp.x;
-      this.basePos[idx + 1] = tmp.y;
-      this.basePos[idx + 2] = tmp.z;
-    }
-
-    // 2. Cumulative arc length and UVs
-    const uvArr = this.uvAttr.array;
-    const arcArr = this.arcAttr.array;
-    let s = 0;
-    this.arcLen[0] = 0;
-    for (let i = 0; i < totalSamples; i++) {
+    const theta = new Float64Array(M - 1);
+    for (let i = 0; i < M - 1; i++) {
+      let ang = Math.atan2(baseUniform[i + 1][1] - baseUniform[i][1], baseUniform[i + 1][0] - baseUniform[i][0]);
       if (i > 0) {
-        const dx = this.basePos[i * 3] - this.basePos[(i - 1) * 3];
-        const dy = this.basePos[i * 3 + 1] - this.basePos[(i - 1) * 3 + 1];
-        const dz = this.basePos[i * 3 + 2] - this.basePos[(i - 1) * 3 + 2];
-        s += Math.sqrt(dx * dx + dy * dy + dz * dz);
-        this.arcLen[i] = s;
+        while (ang - theta[i - 1] > Math.PI) ang -= Math.PI * 2;
+        while (ang - theta[i - 1] < -Math.PI) ang += Math.PI * 2;
       }
-      const uCoord = s / cfg.tileWorldLength;
-      const vIdx = i * 4;
-      uvArr[vIdx] = uCoord;
-      uvArr[vIdx + 1] = 0;
-      uvArr[vIdx + 2] = uCoord;
-      uvArr[vIdx + 3] = 1;
-
-      arcArr[i * 2] = s;
-      arcArr[i * 2 + 1] = s;
+      theta[i] = ang;
     }
-    this.totalArcLength = s;
-    this.uvAttr.needsUpdate = true;
-    this.arcAttr.needsUpdate = true;
 
-    // 3. Stable frames: coil axis a = rotated unit X axis
-    const axis = new THREE.Vector3(1, 0, 0).applyMatrix4(rotMat).normalize();
+    for (let it = 0; it < 480; it++) {
+      let changed = false;
+      for (let i = 0; i < theta.length - 1; i++) {
+        const d = theta[i + 1] - theta[i];
+        if (Math.abs(d) > maxDTheta * 0.98) {
+          changed = true;
+          const excess = d - Math.sign(d) * maxDTheta * 0.96;
+          theta[i] += 0.45 * excess;
+          theta[i + 1] -= 0.45 * excess;
+        }
+      }
+      if (!changed) break;
+    }
+
+    const corePts = new Array(M);
+    corePts[0] = [baseUniform[0][0], baseUniform[0][1]];
+    for (let i = 0; i < M - 1; i++) {
+      corePts[i + 1] = [
+        corePts[i][0] + ds * Math.cos(theta[i]),
+        corePts[i][1] + ds * Math.sin(theta[i]),
+      ];
+    }
+
+    // Align endpoints smoothly to original start/end
+    const exOrig = baseUniform[M - 1][0] - baseUniform[0][0];
+    const eyOrig = baseUniform[M - 1][1] - baseUniform[0][1];
+    const exRec = corePts[M - 1][0] - corePts[0][0];
+    const eyRec = corePts[M - 1][1] - corePts[0][1];
+    const sx = Math.abs(exRec) > 1e-5 ? exOrig / exRec : 1;
+    const sy = Math.abs(eyRec) > 1e-5 ? eyOrig / eyRec : 1;
+    for (let i = 0; i < M; i++) {
+      corePts[i][0] = baseUniform[0][0] + (corePts[i][0] - baseUniform[0][0]) * sx;
+      corePts[i][1] = baseUniform[0][1] + (corePts[i][1] - baseUniform[0][1]) * sy;
+    }
+
+    // Measure max deviation from original sketch waypoints
+    let maxDev = 0;
+    for (let w = 0; w < raw.length; w++) {
+      let minD = Infinity;
+      for (let i = 0; i < M; i++) {
+        const d = Math.hypot(corePts[i][0] - raw[w][0], corePts[i][1] - raw[w][1]);
+        if (d < minD) minD = d;
+      }
+      if (minD > maxDev) maxDev = minD;
+    }
+    this.maxDeviationU = maxDev;
+
+    // 3. Extend lead-in and lead-out tangentially beyond visible edges
+    const tStartX = corePts[1][0] - corePts[0][0];
+    const tStartY = corePts[1][1] - corePts[0][1];
+    const tStartL = Math.hypot(tStartX, tStartY) || 1;
+    const extStart = Math.max(0.15, (corePts[0][0] - (cfg.leadInStartX ?? -1.2)) / Math.max(0.2, tStartX / tStartL));
+    const leadInSteps = 30;
+    const leadInPts = [];
+    for (let k = leadInSteps; k >= 1; k--) {
+      const f = (k / leadInSteps) * extStart;
+      leadInPts.push([corePts[0][0] - (tStartX / tStartL) * f, corePts[0][1] - (tStartY / tStartL) * f]);
+    }
+
+    const tEndX = corePts[M - 1][0] - corePts[M - 2][0];
+    const tEndY = corePts[M - 1][1] - corePts[M - 2][1];
+    const tEndL = Math.hypot(tEndX, tEndY) || 1;
+    const extEnd = Math.max(0.15, ((cfg.leadOutEndX ?? 1.2) - corePts[M - 1][0]) / Math.max(0.2, tEndX / tEndL));
+    const leadOutSteps = 30;
+    const leadOutPts = [];
+    for (let k = 1; k <= leadOutSteps; k++) {
+      const f = (k / leadOutSteps) * extEnd;
+      leadOutPts.push([corePts[M - 1][0] + (tEndX / tEndL) * f, corePts[M - 1][1] + (tEndY / tEndL) * f]);
+    }
+
+    const fullPts = [...leadInPts, ...corePts, ...leadOutPts];
+
+    // 4. Adaptive curvature-proportional resampling (900..1200 samples, >= 16 per 90°)
+    const F = fullPts.length;
+    const fArc = new Float64Array(F);
+    const fKappa = new Float64Array(F);
+    for (let i = 1; i < F; i++) {
+      fArc[i] = fArc[i - 1] + Math.hypot(fullPts[i][0] - fullPts[i - 1][0], fullPts[i][1] - fullPts[i - 1][1]);
+    }
+    for (let i = 1; i < F - 1; i++) {
+      const ax = fullPts[i][0] - fullPts[i - 1][0];
+      const ay = fullPts[i][1] - fullPts[i - 1][1];
+      const bx = fullPts[i + 1][0] - fullPts[i][0];
+      const by = fullPts[i + 1][1] - fullPts[i][1];
+      const la = Math.hypot(ax, ay) || 1e-5;
+      const lb = Math.hypot(bx, by) || 1e-5;
+      const ang = Math.acos(clamp((ax * bx + ay * by) / (la * lb), -1, 1));
+      fKappa[i] = ang / (0.5 * (la + lb));
+    }
+
+    const totalArcU = fArc[F - 1];
+    this.pathLengthU = totalArcU;
+
+    const samplesPerRad = (cfg.samplesPer90Deg ?? 18) / (Math.PI * 0.5);
+    const baseDensity = (cfg.minSamples ?? 900) / Math.max(1e-4, totalArcU);
+    const weightCum = new Float64Array(F);
+    for (let i = 1; i < F; i++) {
+      const segLen = fArc[i] - fArc[i - 1];
+      const kAvg = 0.5 * (fKappa[i] + fKappa[i - 1]);
+      const density = Math.max(baseDensity * 0.75, baseDensity * 0.75 + kAvg * samplesPerRad);
+      weightCum[i] = weightCum[i - 1] + density * segLen;
+    }
+
+    const totalSamples = clamp(Math.round(weightCum[F - 1]), cfg.minSamples ?? 900, cfg.maxSamples ?? 1200);
+    if (totalSamples !== this.sampleCount) {
+      this._allocBuffers(totalSamples);
+    }
+
+    const sampleU = new Float32Array(totalSamples * 2);
+    let ptrF = 0;
+    const totalW = weightCum[F - 1];
+    for (let i = 0; i < totalSamples; i++) {
+      const targetW = (totalW * i) / (totalSamples - 1);
+      while (ptrF < F - 2 && weightCum[ptrF + 1] < targetW) ptrF++;
+      const denom = Math.max(1e-8, weightCum[ptrF + 1] - weightCum[ptrF]);
+      const frac = (targetW - weightCum[ptrF]) / denom;
+      sampleU[i * 2] = lerp(fullPts[ptrF][0], fullPts[ptrF + 1][0], frac);
+      sampleU[i * 2 + 1] = lerp(fullPts[ptrF][1], fullPts[ptrF + 1][1], frac);
+      const sU = lerp(fArc[ptrF], fArc[ptrF + 1], frac);
+      this.arcLen[i] = sU * uScale;
+    }
+    this.totalArcLength = totalArcU * uScale;
+
+    this.centerlineU = [];
+    for (let i = 0; i < totalSamples; i += 4) {
+      this.centerlineU.push([sampleU[i * 2], sampleU[i * 2 + 1]]);
+    }
+
+    // 5. Compute tangent, curvature R(s), and width limiter w_eff(s)
+    const txArr = new Float32Array(totalSamples);
+    const tyArr = new Float32Array(totalSamples);
+    const curvRU = new Float32Array(totalSamples);
+
+    for (let i = 0; i < totalSamples; i++) {
+      const iPrev = Math.max(0, i - 1);
+      const iNext = Math.min(totalSamples - 1, i + 1);
+      const dx = sampleU[iNext * 2] - sampleU[iPrev * 2];
+      const dy = sampleU[iNext * 2 + 1] - sampleU[iPrev * 2 + 1];
+      const len = Math.hypot(dx, dy) || 1;
+      txArr[i] = dx / len;
+      tyArr[i] = dy / len;
+    }
+
+    let minR = Infinity;
+    for (let i = 0; i < totalSamples; i++) {
+      const iPrev = Math.max(0, i - 1);
+      const iNext = Math.min(totalSamples - 1, i + 1);
+      const dot = clamp(txArr[iPrev] * txArr[iNext] + tyArr[iPrev] * tyArr[iNext], -1, 1);
+      const ang = Math.acos(dot);
+      const dsLocal = Math.max(1e-6, (this.arcLen[iNext] - this.arcLen[iPrev]) / uScale);
+      const rU = ang > 1e-5 ? dsLocal / ang : 1e6;
+      curvRU[i] = rU;
+      if (rU < minR) minR = rU;
+    }
+    this.minCurvatureRadiusU = minR;
+    this.minBendRadiusW = minR / widthU;
+
+    // Width limiter w_eff(s) = max(0.55*w0, min(w0, 1.6*R(s))) smoothed over ±1 band width
+    const rawW = new Float32Array(totalSamples);
+    for (let i = 0; i < totalSamples; i++) {
+      rawW[i] = Math.max(0.55 * widthU, Math.min(widthU, 1.6 * curvRU[i]));
+    }
+    const smoothR = widthDesign;
+    for (let i = 0; i < totalSamples; i++) {
+      let sum = 0;
+      let wt = 0;
+      const s0 = this.arcLen[i];
+      for (let j = i; j >= 0 && s0 - this.arcLen[j] <= smoothR; j--) {
+        const w = 1 - (s0 - this.arcLen[j]) / smoothR;
+        sum += rawW[j] * w;
+        wt += w;
+      }
+      for (let j = i + 1; j < totalSamples && this.arcLen[j] - s0 <= smoothR; j++) {
+        const w = 1 - (this.arcLen[j] - s0) / smoothR;
+        sum += rawW[j] * w;
+        wt += w;
+      }
+      this.effHalfW[i] = 0.5 * (sum / Math.max(1e-5, wt)) * uScale;
+    }
+
+    // 6. Locate closest arc positions for the 3 bottom tips & 3 loop tops
+    const findClosestArc = (wp) => {
+      let bestI = 0;
+      let bestD = Infinity;
+      for (let i = 0; i < totalSamples; i++) {
+        const d = Math.hypot(sampleU[i * 2] - wp[0], sampleU[i * 2 + 1] - wp[1]);
+        if (d < bestD) {
+          bestD = d;
+          bestI = i;
+        }
+      }
+      return bestI;
+    };
+
+    const tipIndices = (cfg.tipIndices || [15, 35, 57]).map((idx) => findClosestArc(raw[idx]));
+    const topIndices = (cfg.topIndices || [9, 26, 48]).map((idx) => findClosestArc(raw[idx]));
+    this.tipPointsU = tipIndices.map((idx) => [sampleU[idx * 2], sampleU[idx * 2 + 1]]);
+    this.topPointsU = topIndices.map((idx) => [sampleU[idx * 2], sampleU[idx * 2 + 1]]);
+
+    const tipArcs = tipIndices.map((idx) => this.arcLen[idx]);
+    const topArcs = topIndices.map((idx) => this.arcLen[idx]);
+
+    // 7. Depth z(s) aligned with turns (±3.0 widths) & smootherstep twist (50° tips, 25° tops over ±3.5 widths)
+    const crossArcs = [];
+    for (let i = 1; i < totalSamples; i++) {
+      if ((txArr[i - 1] >= 0 && txArr[i] < 0) || (txArr[i - 1] < 0 && txArr[i] >= 0)) {
+        crossArcs.push(0.5 * (this.arcLen[i - 1] + this.arcLen[i]));
+      }
+    }
+    const depthAmp = cfg.depthAmpU * uScale;
+    const depthTrans = Math.max(1, (cfg.depthTransWidths ?? 3.0) * widthDesign);
+    const frontSign = cfg.frontSign ?? 1;
+
+    for (let i = 0; i < totalSamples; i++) {
+      const s = this.arcLen[i];
+      let minDist = Infinity;
+      for (let k = 0; k < crossArcs.length; k++) {
+        const d = Math.abs(s - crossArcs[k]);
+        if (d < minDist) minDist = d;
+      }
+      const signed = (txArr[i] >= 0 ? 1 : -1) * minDist;
+      const z = frontSign * depthAmp * (2 * smootherstep(-depthTrans, depthTrans, signed) - 1);
+
+      this.basePos[i * 3] = sampleU[i * 2] * uScale;
+      this.basePos[i * 3 + 1] = sampleU[i * 2 + 1] * uScale;
+      this.basePos[i * 3 + 2] = z;
+    }
+
+    const baseTilt = cfg.baseTiltDeg * DEG2RAD;
+    const tipPeak = (cfg.tipTwistDeg ?? 50) * DEG2RAD;
+    const topPeak = (cfg.topTwistDeg ?? 25) * DEG2RAD;
+    const twistHalfSpan = Math.max(1, (cfg.twistWidths ?? 3.5) * widthDesign);
+
     const tangent = new THREE.Vector3();
     const binormal = new THREE.Vector3();
     const normal = new THREE.Vector3();
+    const projWidthArr = this.projWidthAttr.array;
+    const curvRAttrArr = this.curvRAttr.array;
+    let minProjRatio = 1.0;
 
     for (let i = 0; i < totalSamples; i++) {
       const iPrev = Math.max(0, i - 1);
@@ -510,8 +534,26 @@ export class RibbonGeometry {
         this.basePos[iNext * 3 + 2] - this.basePos[iPrev * 3 + 2]
       ).normalize();
 
-      const dot = axis.dot(tangent);
-      binormal.copy(axis).addScaledVector(tangent, -dot).normalize();
+      const nx = -tyArr[i];
+      const ny = txArr[i];
+
+      const s = this.arcLen[i];
+      let tipW = 0;
+      for (let k = 0; k < tipArcs.length; k++) {
+        const w = 1 - smootherstep(0, twistHalfSpan, Math.abs(s - tipArcs[k]));
+        if (w > tipW) tipW = w;
+      }
+      let topW = 0;
+      for (let k = 0; k < topArcs.length; k++) {
+        const w = 1 - smootherstep(0, twistHalfSpan, Math.abs(s - topArcs[k]));
+        if (w > topW) topW = w;
+      }
+      const tau = Math.max(lerp(baseTilt, tipPeak, tipW), lerp(baseTilt, topPeak, topW));
+      const ct = Math.cos(tau);
+      const st = Math.sin(tau);
+
+      binormal.set(nx * ct, ny * ct, st);
+      binormal.addScaledVector(tangent, -binormal.dot(tangent)).normalize();
       normal.crossVectors(tangent, binormal).normalize();
 
       this.baseB[i * 3] = binormal.x;
@@ -521,9 +563,19 @@ export class RibbonGeometry {
       this.baseN[i * 3] = normal.x;
       this.baseN[i * 3 + 1] = normal.y;
       this.baseN[i * 3 + 2] = normal.z;
-    }
 
-    // 4. Per-sample screen-space orientation (aFlip) & switching masks (aMask) from final pose
+      const projRatio = Math.max(0, ct * ((this.effHalfW[i] * 2) / widthDesign));
+      if (projRatio < minProjRatio) minProjRatio = projRatio;
+      projWidthArr[i * 2] = projRatio;
+      projWidthArr[i * 2 + 1] = projRatio;
+
+      const rInWidths = curvRU[i] / widthU;
+      curvRAttrArr[i * 2] = rInWidths;
+      curvRAttrArr[i * 2 + 1] = rInWidths;
+    }
+    this.minProjWidthRatio = minProjRatio;
+
+    // 8. Text-bearing strands: T_s.x > 0.35*|T_s|, hidden where R < 2.5*width, hide runs < 0.12 U
     const vw = cfg.viewportW || 1920;
     const vh = cfg.viewportH || 900;
     const scaleS = cfg.s || 1;
@@ -531,113 +583,99 @@ export class RibbonGeometry {
     const offsetY = cfg.dy || 0;
     const cam = makeFinalCamera(vw, vh, cfg.fovDeg);
 
-    const projCenter = new THREE.Vector3();
-    const projNext = new THREE.Vector3();
+    const projA = new THREE.Vector3();
     const projB = new THREE.Vector3();
-    const halfW = (cfg.widthDesign ?? cfg.width) * 0.5;
-
-    const suArr = new Int8Array(totalSamples);
-    const svArr = new Int8Array(totalSamples);
-    let prevSu = 1;
-    let prevSignC = 1;
-    let angleSum = 0;
-    let angleCount = 0;
+    const isText = new Uint8Array(totalSamples);
+    let prevText = 1;
 
     for (let i = 0; i < totalSamples; i++) {
       const iPrev = Math.max(0, i - 1);
       const iNext = Math.min(totalSamples - 1, i + 1);
-
-      projCenter.set(
+      projA.set(
         this.basePos[iPrev * 3] * scaleS + offsetX,
         this.basePos[iPrev * 3 + 1] * scaleS - offsetY,
         this.basePos[iPrev * 3 + 2] * scaleS
       ).project(cam);
-
-      projNext.set(
+      projB.set(
         this.basePos[iNext * 3] * scaleS + offsetX,
         this.basePos[iNext * 3 + 1] * scaleS - offsetY,
         this.basePos[iNext * 3 + 2] * scaleS
       ).project(cam);
 
-      // True CSS px proportions with +X right, +Y UP
-      let tx = (projNext.x - projCenter.x) * (vw * 0.5);
-      let ty = (projNext.y - projCenter.y) * (vh * 0.5);
-      const tLen = Math.hypot(tx, ty) || 1;
-      tx /= tLen;
-      ty /= tLen;
+      const tsx = (projB.x - projA.x) * (vw * 0.5);
+      const tsy = (projB.y - projA.y) * (vh * 0.5);
+      const cosA = tsx / (Math.hypot(tsx, tsy) || 1);
 
-      if (i >= leadInSamples && i < outOffset) {
-        angleSum += Math.atan2(Math.abs(ty), Math.abs(tx)) * RAD2DEG;
-        angleCount++;
-      }
-
-      projCenter.set(
-        this.basePos[i * 3] * scaleS + offsetX,
-        this.basePos[i * 3 + 1] * scaleS - offsetY,
-        this.basePos[i * 3 + 2] * scaleS
-      ).project(cam);
-
-      projB.set(
-        (this.basePos[i * 3] + this.baseB[i * 3] * halfW) * scaleS + offsetX,
-        (this.basePos[i * 3 + 1] + this.baseB[i * 3 + 1] * halfW) * scaleS - offsetY,
-        (this.basePos[i * 3 + 2] + this.baseB[i * 3 + 2] * halfW) * scaleS
-      ).project(cam);
-
-      let bx = (projB.x - projCenter.x) * (vw * 0.5);
-      let by = (projB.y - projCenter.y) * (vh * 0.5);
-      const bLen = Math.hypot(bx, by) || 1;
-      bx /= bLen;
-      by /= bLen;
-
-      const c = tx * by - ty * bx;
-      // Hysteresis near turns/silhouette
-      const su = Math.abs(tx) > 0.04 ? (tx >= 0 ? 1 : -1) : prevSu;
-      const signC = Math.abs(c) > 0.04 ? (c >= 0 ? 1 : -1) : prevSignC;
-      const sv = su * signC;
-
-      suArr[i] = su;
-      svArr[i] = sv;
-      prevSu = su;
-      prevSignC = signC;
+      if (cosA > cfg.textMinCos + 0.05) prevText = 1;
+      else if (cosA < cfg.textMinCos - 0.05) prevText = 0;
+      isText[i] = prevText;
     }
 
-    this.avgStrandAngleDeg = angleCount > 0 ? angleSum / angleCount : 0;
+    // Hide any visible text run shorter than 0.12 U
+    const minRunLen = (cfg.textMinRunU ?? 0.12) * uScale;
+    let runStart = -1;
+    for (let i = 0; i <= totalSamples; i++) {
+      const active = i < totalSamples && isText[i] === 1 && curvRU[i] >= 2.2 * widthU;
+      if (active && runStart === -1) {
+        runStart = i;
+      } else if (!active && runStart !== -1) {
+        const runLen = this.arcLen[i - 1] - this.arcLen[runStart];
+        if (runLen < minRunLen) {
+          for (let j = runStart; j < i; j++) isText[j] = 0;
+        }
+        runStart = -1;
+      }
+    }
 
-    // Collect switching point arc lengths
-    const switchArcs = [];
+    const maskBoundaries = [];
     for (let i = 1; i < totalSamples; i++) {
-      if (suArr[i] !== suArr[i - 1] || svArr[i] !== svArr[i - 1]) {
-        switchArcs.push(0.5 * (this.arcLen[i] + this.arcLen[i - 1]));
+      if (isText[i] !== isText[i - 1]) {
+        maskBoundaries.push(0.5 * (this.arcLen[i - 1] + this.arcLen[i]));
       }
     }
-    this.switchingPointCount = switchArcs.length;
 
-    const flipArr = this.flipAttr.array;
-    const maskArr = this.maskAttr.array;
-    const fadeRadius = Math.max(1, cfg.widthDesign ?? cfg.width);
+    const uvArr = this.uvAttr.array;
+    const arcArr = this.arcAttr.array;
+    const maskArr = this.textMaskAttr.array;
+    const halfMaskTrans = Math.max(1, widthDesign * 0.5);
 
     for (let i = 0; i < totalSamples; i++) {
-      const fu = suArr[i] < 0 ? 1.0 : 0.0;
-      const fv = svArr[i] < 0 ? 1.0 : 0.0;
-      const fIdx = i * 4;
-      flipArr[fIdx] = fu;
-      flipArr[fIdx + 1] = fv;
-      flipArr[fIdx + 2] = fu;
-      flipArr[fIdx + 3] = fv;
+      const s = this.arcLen[i];
+      const uCoord = s / cfg.tileWorldLength;
+      const vIdx = i * 4;
+      uvArr[vIdx] = uCoord;
+      uvArr[vIdx + 1] = 0;
+      uvArr[vIdx + 2] = uCoord;
+      uvArr[vIdx + 3] = 1;
+
+      arcArr[i * 2] = s;
+      arcArr[i * 2 + 1] = s;
 
       let minDist = Infinity;
-      const sCur = this.arcLen[i];
-      for (let k = 0; k < switchArcs.length; k++) {
-        const d = Math.abs(sCur - switchArcs[k]);
+      for (let k = 0; k < maskBoundaries.length; k++) {
+        const d = Math.abs(s - maskBoundaries[k]);
         if (d < minDist) minDist = d;
       }
-      const m = switchArcs.length > 0 ? smoothstep(fadeRadius * 0.08, fadeRadius * 1.08, minDist) : 1.0;
+      const signedD = (isText[i] ? 1 : -1) * minDist;
+      let m = maskBoundaries.length > 0
+        ? smoothstep(-halfMaskTrans, halfMaskTrans, signedD)
+        : (isText[i] ? 1.0 : 0.0);
+
+      // Hide glyphs near turns: 1 - smoothstep(1/(3.2*w), 1/(2.0*w), kappa)
+      const kw = widthU / Math.max(1e-5, curvRU[i]);
+      const turnFade = 1 - smoothstep(1 / 3.2, 1 / 2.0, kw);
+      m *= turnFade;
+
+      this.textMaskArr[i] = m;
       maskArr[i * 2] = m;
       maskArr[i * 2 + 1] = m;
     }
 
-    this.flipAttr.needsUpdate = true;
-    this.maskAttr.needsUpdate = true;
+    this.uvAttr.needsUpdate = true;
+    this.arcAttr.needsUpdate = true;
+    this.textMaskAttr.needsUpdate = true;
+    this.projWidthAttr.needsUpdate = true;
+    this.curvRAttr.needsUpdate = true;
     this.geometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0, 0), 4000);
   }
 
@@ -645,20 +683,18 @@ export class RibbonGeometry {
     const cfg = this.config;
     const totalArc = this.totalArcLength;
     const headS = clamp(head, 0, 1) * totalArc;
-
-    const pitchScale = lerp(cfg.settlePitchMult, 1.0, clamp(settle, 0, 1));
-    const radiusScale = lerp(cfg.settleRadiusMult, 1.0, clamp(settle, 0, 1));
+    const settleScale = lerp(cfg.settleScale ?? 1.10, 1.0, clamp(settle, 0, 1));
 
     const fullW = cfg.widthDesign ?? cfg.width;
-    const halfFull = fullW * 0.5;
     const tipTaperLen = Math.max(1, fullW * cfg.tipTaperFrac);
 
     const posArr = this.posAttr.array;
     const wDirArr = this.widthDirAttr.array;
 
+    const uScale = (cfg.uDesign ?? 980) * (cfg.layoutScale ?? 1);
     const phase = idleEnabled ? (idleTime / cfg.idlePeriodSec) * Math.PI * 2 : 0;
-    const amp = cfg.idleNormalAmp;
-    const maxTwist = cfg.idleTwistDeg * DEG2RAD;
+    const zAmp = (cfg.idleZAmpU ?? 0.008) * uScale;
+    const maxTwist = (cfg.idleTwistDeg ?? 2.5) * DEG2RAD;
 
     let headX = this.basePos[0];
     let headY = this.basePos[1];
@@ -667,14 +703,13 @@ export class RibbonGeometry {
 
     for (let i = 0; i < this.sampleCount; i++) {
       const s = this.arcLen[i];
-      const distBehindHead = headS - s;
-      const taper = smoothstep(0, tipTaperLen, distBehindHead);
-      const halfW = halfFull * taper;
+      const taper = smoothstep(0, tipTaperLen, headS - s);
+      const halfW = this.effHalfW[i] * taper;
 
       const i3 = i * 3;
-      let px = this.basePos[i3] * pitchScale;
-      let py = this.basePos[i3 + 1] * radiusScale;
-      let pz = this.basePos[i3 + 2] * radiusScale;
+      const px = this.basePos[i3] * settleScale;
+      const py = this.basePos[i3 + 1] * settleScale;
+      let pz = this.basePos[i3 + 2];
 
       let bx = this.baseB[i3];
       let by = this.baseB[i3 + 1];
@@ -685,11 +720,7 @@ export class RibbonGeometry {
       const nz = this.baseN[i3 + 2];
 
       if (idleEnabled) {
-        const disp = amp * Math.sin(phase + s * 0.0022);
-        px += nx * disp;
-        py += ny * disp;
-        pz += nz * disp;
-
+        pz += zAmp * Math.sin(phase + s * 0.0025);
         const twist = maxTwist * Math.sin(phase * 0.85 + s * 0.0017);
         const ct = Math.cos(twist);
         const st = Math.sin(twist);
