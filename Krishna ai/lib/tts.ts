@@ -1,4 +1,15 @@
 import https from "node:https";
+import { MsEdgeTTS, OUTPUT_FORMAT } from "msedge-tts";
+
+// NOTE: Edge TTS is an unofficial service, for development and demos only;
+// before public launch set TTS_PROVIDER to an official provider.
+
+export type TtsProviderName = "edge" | "gemini";
+
+export const EDGE_TTS_VOICES = {
+  en: "en-IN-PrabhatNeural",
+  hi: "hi-IN-MadhurNeural",
+} as const;
 
 export const GEMINI_TTS_MODEL =
   process.env.GEMINI_TTS_MODEL?.trim() || "gemini-2.5-flash-preview-tts";
@@ -7,15 +18,130 @@ export const GEMINI_TTS_VOICE =
 
 const TTS_TIMEOUT_MS = 8000;
 const MAX_TTS_CACHE = 60;
+const CIRCUIT_BREAKER_THRESHOLD = 2;
+const CIRCUIT_BREAKER_COOLDOWN_MS = 10 * 60 * 1000;
 
-// Persistent HTTPS keep-alive agent to reuse TLS connections to Google APIs
+interface CircuitState {
+  consecutiveFailures: number;
+  openUntilMs: number;
+  loggedOpen: boolean;
+}
+
+const circuitBreakers: Record<TtsProviderName, CircuitState> = {
+  edge: { consecutiveFailures: 0, openUntilMs: 0, loggedOpen: false },
+  gemini: { consecutiveFailures: 0, openUntilMs: 0, loggedOpen: false },
+};
+
+interface CachedAudio {
+  buffer: Buffer;
+  contentType: "audio/mpeg" | "audio/wav";
+  voice: string;
+}
+
+const serverAudioCache = new Map<string, CachedAudio>();
+
+// Persistent HTTPS keep-alive agent for Gemini TTS
 const keepAliveAgent = new https.Agent({
   keepAlive: true,
   maxSockets: 10,
   keepAliveMsecs: 30_000,
 });
 
-const serverWavCache = new Map<string, Buffer>();
+export function getConfiguredTtsProvider(): TtsProviderName {
+  const raw = process.env.TTS_PROVIDER?.trim().toLowerCase();
+  if (raw === "gemini") return "gemini";
+  return "edge";
+}
+
+function isCircuitOpen(provider: TtsProviderName, now = Date.now()): boolean {
+  const state = circuitBreakers[provider];
+  if (state.openUntilMs > now) {
+    return true;
+  }
+  if (state.openUntilMs > 0 && state.openUntilMs <= now) {
+    state.openUntilMs = 0;
+    state.consecutiveFailures = 0;
+    state.loggedOpen = false;
+  }
+  return false;
+}
+
+function recordProviderSuccess(provider: TtsProviderName): void {
+  const state = circuitBreakers[provider];
+  state.consecutiveFailures = 0;
+  state.openUntilMs = 0;
+  state.loggedOpen = false;
+}
+
+function isRetryableStatusOrNetwork(error: unknown): boolean {
+  const status = (error as { status?: unknown })?.status;
+  if (typeof status === "number") {
+    return status === 429 || status >= 500;
+  }
+  return true;
+}
+
+function recordProviderFailure(provider: TtsProviderName, error: unknown): void {
+  if (!isRetryableStatusOrNetwork(error)) return;
+  const state = circuitBreakers[provider];
+  state.consecutiveFailures += 1;
+  if (state.consecutiveFailures >= CIRCUIT_BREAKER_THRESHOLD) {
+    state.openUntilMs = Date.now() + CIRCUIT_BREAKER_COOLDOWN_MS;
+    if (!state.loggedOpen) {
+      state.loggedOpen = true;
+      console.warn(
+        `[tts] Circuit breaker opened for provider "${provider}" for 10 minutes after ${state.consecutiveFailures} consecutive 429/5xx failures.`
+      );
+    }
+  }
+}
+
+async function synthesizeWithEdge(
+  text: string,
+  language: "en" | "hi"
+): Promise<CachedAudio> {
+  const voice = EDGE_TTS_VOICES[language];
+  const tts = new MsEdgeTTS({
+    connectionTimeoutMs: TTS_TIMEOUT_MS,
+    synthesisTimeoutMs: TTS_TIMEOUT_MS,
+  });
+
+  try {
+    await tts.setMetadata(voice, OUTPUT_FORMAT.AUDIO_24KHZ_48KBITRATE_MONO_MP3);
+    const { audioStream } = tts.toStream(text, { rate: "-5%" });
+
+    const buffer = await new Promise<Buffer>((resolve, reject) => {
+      const chunks: Buffer[] = [];
+      const timer = setTimeout(() => {
+        audioStream.destroy(new Error(`Edge TTS timeout (${TTS_TIMEOUT_MS}ms)`));
+      }, TTS_TIMEOUT_MS);
+
+      audioStream.on("data", (chunk: Buffer) => {
+        chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+      });
+      audioStream.on("end", () => {
+        clearTimeout(timer);
+        resolve(Buffer.concat(chunks));
+      });
+      audioStream.on("error", (err) => {
+        clearTimeout(timer);
+        reject(err);
+      });
+    });
+
+    if (buffer.length === 0) {
+      throw new Error("Edge TTS returned empty audio stream");
+    }
+
+    return { buffer, contentType: "audio/mpeg", voice };
+  } finally {
+    try {
+      tts.close();
+    } catch {
+      // Ignore close errors
+    }
+  }
+}
 
 function pcmToWav(
   pcmBuffer: Buffer,
@@ -108,27 +234,16 @@ function postGeminiTtsOnce(
   });
 }
 
-export async function synthesizeKrishnaSpeech(
+async function synthesizeWithGemini(
   text: string,
   language: "en" | "hi"
-): Promise<{ wav: Buffer; serverApiMs: number; cached: boolean }> {
-  const cacheKey = `${language}:${text}`;
-  const cached = serverWavCache.get(cacheKey);
-  if (cached) {
-    return { wav: cached, serverApiMs: 0, cached: true };
-  }
-
+): Promise<CachedAudio> {
   const apiKey = process.env.GEMINI_API_KEY?.trim();
   if (!apiKey) {
     throw new Error("GEMINI_API_KEY is not configured");
   }
 
-  // Keep style instruction to one short line to minimize TTS latency
-  const promptText =
-    language === "hi"
-      ? `Speak calmly and warmly: ${text}`
-      : `Speak calmly and warmly: ${text}`;
-
+  const promptText = `Speak calmly and warmly: ${text}`;
   const payload = JSON.stringify({
     contents: [{ role: "user", parts: [{ text: promptText }] }],
     generationConfig: {
@@ -142,13 +257,11 @@ export async function synthesizeKrishnaSpeech(
     },
   });
 
-  const t0 = performance.now();
   let resBody: string;
   try {
     const res = await postGeminiTtsOnce(apiKey, payload);
     resBody = res.body;
   } catch (firstErr) {
-    // Do not retry 429 quota or 400 bad request; retry once on timeout / network / 5xx
     const status = (firstErr as { status?: number })?.status;
     if (status === 429 || status === 400 || status === 401 || status === 403) {
       throw firstErr;
@@ -156,7 +269,6 @@ export async function synthesizeKrishnaSpeech(
     const retryRes = await postGeminiTtsOnce(apiKey, payload);
     resBody = retryRes.body;
   }
-  const serverApiMs = Math.round(performance.now() - t0);
 
   const parsed = JSON.parse(resBody) as {
     candidates?: Array<{
@@ -182,11 +294,63 @@ export async function synthesizeKrishnaSpeech(
     ? rawBuffer
     : pcmToWav(rawBuffer, parseSampleRate(inlineData.mimeType), 1, 16);
 
-  if (serverWavCache.size >= MAX_TTS_CACHE) {
-    const oldest = serverWavCache.keys().next().value;
-    if (oldest !== undefined) serverWavCache.delete(oldest);
-  }
-  serverWavCache.set(cacheKey, wav);
+  return { buffer: wav, contentType: "audio/wav", voice: GEMINI_TTS_VOICE };
+}
 
-  return { wav, serverApiMs, cached: false };
+export async function synthesizeKrishnaSpeech(
+  text: string,
+  language: "en" | "hi"
+): Promise<{
+  buffer: Buffer;
+  contentType: "audio/mpeg" | "audio/wav";
+  provider: TtsProviderName;
+  voice: string;
+  serverApiMs: number;
+  cached: boolean;
+}> {
+  const provider = getConfiguredTtsProvider();
+  const cacheKey = `${provider}:${language}:${text}`;
+  const cached = serverAudioCache.get(cacheKey);
+  if (cached) {
+    return {
+      buffer: cached.buffer,
+      contentType: cached.contentType,
+      provider,
+      voice: cached.voice,
+      serverApiMs: 0,
+      cached: true,
+    };
+  }
+
+  if (isCircuitOpen(provider)) {
+    throw new Error(`Circuit breaker open for TTS provider "${provider}"`);
+  }
+
+  const t0 = performance.now();
+  try {
+    const result =
+      provider === "gemini"
+        ? await synthesizeWithGemini(text, language)
+        : await synthesizeWithEdge(text, language);
+    const serverApiMs = Math.round(performance.now() - t0);
+    recordProviderSuccess(provider);
+
+    if (serverAudioCache.size >= MAX_TTS_CACHE) {
+      const oldest = serverAudioCache.keys().next().value;
+      if (oldest !== undefined) serverAudioCache.delete(oldest);
+    }
+    serverAudioCache.set(cacheKey, result);
+
+    return {
+      buffer: result.buffer,
+      contentType: result.contentType,
+      provider,
+      voice: result.voice,
+      serverApiMs,
+      cached: false,
+    };
+  } catch (err) {
+    recordProviderFailure(provider, err);
+    throw err;
+  }
 }

@@ -166,7 +166,10 @@ GROQ_MODEL=openai/gpt-oss-120b
 GEMINI_API_KEY=your_gemini_key_here
 GEMINI_MODEL=gemini-2.5-flash
 HINDI_PROVIDER_FIRST=false
+TTS_PROVIDER=edge
 ```
+
+> **Voice / TTS Note:** By default `TTS_PROVIDER=edge` uses `msedge-tts` (`en-IN-PrabhatNeural` and `hi-IN-MadhurNeural`, rate `-5%`). **Edge TTS is an unofficial service, for development and demos only; before public launch set `TTS_PROVIDER` to an official provider** (such as `gemini`, Azure Speech, Google Cloud TTS, or Sarvam).
 
 > **Security:** `.env.local` is ignored by `.gitignore` (`*.env*`, `!.env.example`) and keys are never exposed via `NEXT_PUBLIC_`.
 

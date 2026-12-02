@@ -1,6 +1,5 @@
 import {
-  GEMINI_TTS_MODEL,
-  GEMINI_TTS_VOICE,
+  getConfiguredTtsProvider,
   synthesizeKrishnaSpeech,
 } from "@/lib/tts";
 
@@ -9,22 +8,20 @@ export async function GET(): Promise<Response> {
     return Response.json({ error: "Not found" }, { status: 404 });
   }
 
+  const provider = getConfiguredTtsProvider();
   try {
-    const { wav, serverApiMs, cached } = await synthesizeKrishnaSpeech(
-      "Hello my friend",
-      "en"
-    );
+    const { buffer, contentType, voice, serverApiMs, cached } =
+      await synthesizeKrishnaSpeech("Hello my friend", "en");
     return Response.json({
-      model: GEMINI_TTS_MODEL,
-      voice: GEMINI_TTS_VOICE,
-      apiKeyExists: Boolean(process.env.GEMINI_API_KEY?.trim()),
+      provider,
+      voice,
+      contentType,
       status: "ok",
       httpStatus: 200,
       serverApiMs,
       cached,
       error: null,
-      audioByteLength: wav.length,
-      hasRiffHeader: wav.subarray(0, 4).toString("ascii") === "RIFF",
+      audioByteLength: buffer.length,
     });
   } catch (err) {
     const httpStatus =
@@ -35,14 +32,11 @@ export async function GET(): Promise<Response> {
     const key = process.env.GEMINI_API_KEY?.trim() ?? "";
     const redacted = key.length > 4 ? raw.split(key).join("[REDACTED]") : raw;
     return Response.json({
-      model: GEMINI_TTS_MODEL,
-      voice: GEMINI_TTS_VOICE,
-      apiKeyExists: Boolean(key),
+      provider,
       status: "error",
       httpStatus,
       error: redacted.slice(0, 300),
       audioByteLength: 0,
-      hasRiffHeader: false,
     });
   }
 }
