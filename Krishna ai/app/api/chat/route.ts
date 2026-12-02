@@ -253,6 +253,7 @@ export async function POST(req: Request): Promise<Response> {
       "Content-Type": "text/plain; charset=utf-8",
       "Cache-Control": "no-cache, no-transform",
       "X-Krishna-Phase": phase,
+      "X-Krishna-Crisis": isCrisis ? "true" : "false",
     },
   });
 }

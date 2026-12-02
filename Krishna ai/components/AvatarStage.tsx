@@ -11,6 +11,7 @@ gsap.registerPlugin(useGSAP);
 
 interface AvatarStageProps {
   speaking: boolean;
+  amplitude?: number;
 }
 
 interface MorphTargetBinding {
@@ -53,7 +54,13 @@ function applySpeakingMorphTargets(
   }
 }
 
-function KrishnaGLBModel({ speaking }: { speaking: boolean }) {
+function KrishnaGLBModel({
+  speaking,
+  amplitude = 0,
+}: {
+  speaking: boolean;
+  amplitude?: number;
+}) {
   const groupRef = useRef<THREE.Group>(null);
   const gltf = useGLTF("/models/krishna.glb");
   const morphBindingsRef = useRef<MorphTargetBinding[]>([]);
@@ -84,7 +91,9 @@ function KrishnaGLBModel({ speaking }: { speaking: boolean }) {
     }
 
     const target = speaking
-      ? 0.2 + 0.55 * Math.abs(Math.sin(t * 10.5) * Math.cos(t * 4.2))
+      ? amplitude > 0.02
+        ? Math.min(1, 0.15 + amplitude * 0.85)
+        : 0.2 + 0.55 * Math.abs(Math.sin(t * 10.5) * Math.cos(t * 4.2))
       : 0;
     const lerpFactor = Math.min(1, delta * 12);
     applySpeakingMorphTargets(morphBindingsRef.current, target, lerpFactor);
@@ -97,7 +106,13 @@ function KrishnaGLBModel({ speaking }: { speaking: boolean }) {
   );
 }
 
-function PeacockOrb({ speaking }: { speaking: boolean }) {
+function PeacockOrb({
+  speaking,
+  amplitude = 0,
+}: {
+  speaking: boolean;
+  amplitude?: number;
+}) {
   const groupRef = useRef<THREE.Group>(null);
   const coreMatRef = useRef<THREE.MeshStandardMaterial>(null);
   const haloRef = useRef<THREE.Mesh>(null);
@@ -105,21 +120,24 @@ function PeacockOrb({ speaking }: { speaking: boolean }) {
 
   useFrame(({ clock }, delta) => {
     const t = clock.getElapsedTime();
-    const lerpFactor = Math.min(1, delta * 6);
+    const lerpFactor = Math.min(1, delta * 8);
 
     if (groupRef.current) {
       groupRef.current.rotation.y = t * 0.32;
       groupRef.current.rotation.z = Math.sin(t * 0.7) * 0.08;
       groupRef.current.position.y = Math.sin(t * 1.4) * 0.06;
 
-      const pulse = speaking ? 1.06 + Math.sin(t * 9) * 0.055 : 1 + Math.sin(t * 1.8) * 0.02;
+      const ampBoost = speaking ? amplitude * 0.12 : 0;
+      const pulse = speaking
+        ? 1.04 + ampBoost + Math.sin(t * 9) * 0.03
+        : 1 + Math.sin(t * 1.8) * 0.02;
       const nextScale = THREE.MathUtils.lerp(groupRef.current.scale.x, pulse, lerpFactor);
       groupRef.current.scale.setScalar(nextScale);
     }
 
     if (coreMatRef.current) {
       const targetEmissive = speaking
-        ? 1.25 + Math.abs(Math.sin(t * 8.5)) * 0.75
+        ? 1.15 + amplitude * 1.1 + Math.abs(Math.sin(t * 8.5)) * 0.35
         : 0.72 + Math.sin(t * 1.8) * 0.12;
       coreMatRef.current.emissiveIntensity = THREE.MathUtils.lerp(
         coreMatRef.current.emissiveIntensity,
@@ -247,7 +265,7 @@ function PeacockFeatherBadge({ speaking }: { speaking: boolean }) {
   );
 }
 
-export default function AvatarStage({ speaking }: AvatarStageProps) {
+export default function AvatarStage({ speaking, amplitude = 0 }: AvatarStageProps) {
   const [hasModel, setHasModel] = useState(false);
   const stageRef = useRef<HTMLDivElement>(null);
   const glowRef = useRef<HTMLDivElement>(null);
@@ -310,18 +328,31 @@ export default function AvatarStage({ speaking }: AvatarStageProps) {
           <pointLight position={[2.5, 2.5, 3]} intensity={1.8} color="#F2CA50" />
           <pointLight position={[-2.5, -1.5, 2]} intensity={1.2} color="#59E3D0" />
           {hasModel ? (
-            <ModelErrorBoundary fallback={<PeacockOrb speaking={speaking} />}>
-              <Suspense fallback={<PeacockOrb speaking={speaking} />}>
-                <KrishnaGLBModel speaking={speaking} />
+            <ModelErrorBoundary
+              fallback={<PeacockOrb speaking={speaking} amplitude={amplitude} />}
+            >
+              <Suspense
+                fallback={<PeacockOrb speaking={speaking} amplitude={amplitude} />}
+              >
+                <KrishnaGLBModel speaking={speaking} amplitude={amplitude} />
               </Suspense>
             </ModelErrorBoundary>
           ) : (
-            <PeacockOrb speaking={speaking} />
+            <PeacockOrb speaking={speaking} amplitude={amplitude} />
           )}
         </Canvas>
       </div>
 
       {!hasModel && <PeacockFeatherBadge speaking={speaking} />}
+      {speaking && (
+        <div
+          className="pointer-events-none absolute -top-1 right-0 flex items-center gap-1 rounded-full border border-[#59E3D0]/40 bg-[#0D142B]/90 px-2 py-0.5 text-[10px] font-medium text-[#59E3D0] shadow-sm"
+          aria-hidden="true"
+        >
+          <span className="h-1.5 w-1.5 animate-ping rounded-full bg-[#59E3D0]" />
+          <span>Speaking</span>
+        </div>
+      )}
     </div>
   );
 }

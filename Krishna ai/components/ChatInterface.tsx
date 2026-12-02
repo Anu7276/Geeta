@@ -4,7 +4,7 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import gsap from "gsap";
 import { useGSAP } from "@gsap/react";
-import { Check, Copy, Send, Trash2, User, X } from "lucide-react";
+import { Check, Copy, Send, Square, Trash2, User, Volume2, VolumeX, X } from "lucide-react";
 import { useVoice } from "@/lib/voice";
 import { stripMarkdownFormatting } from "@/lib/outputSanitizer";
 
@@ -37,6 +37,7 @@ const STORAGE_KEYS = {
   messages: "krishna_ai_messages",
   language: "krishna_ai_language",
   profile: "krishna_ai_profile",
+  speakReplies: "krishna_ai_speak_replies",
 } as const;
 
 const MAX_MESSAGES = 20;
@@ -109,6 +110,10 @@ const COPY = {
     saveProfile: "Save",
     copied: "Copied",
     copy: "Copy",
+    speakReplies: "Speak replies",
+    stopVoice: "Stop",
+    testVoice: "Test voice (EN + HI)",
+    voiceUnavailable: "Voice unavailable right now — continuing in text.",
     errorFallback: "Could not reach Krishna right now. Please try again in a moment.",
   },
   hi: {
@@ -128,6 +133,10 @@ const COPY = {
     saveProfile: "सहेजें",
     copied: "कॉपी हुआ",
     copy: "कॉपी",
+    speakReplies: "आवाज़ में सुनें",
+    stopVoice: "रोकें",
+    testVoice: "आवाज़ जाँचें (EN + HI)",
+    voiceUnavailable: "आवाज़ अभी उपलब्ध नहीं है — पाठ में बातचीत जारी है।",
     errorFallback: "अभी उत्तर प्राप्त नहीं हो सका। कृपया कुछ क्षण बाद पुनः प्रयास करें।",
   },
 } as const;
@@ -158,6 +167,8 @@ export default function ChatInterface() {
   const [isStreaming, setIsStreaming] = useState(false);
   const [errorText, setErrorText] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [speakReplies, setSpeakReplies] = useState(false);
+  const [voiceNoticeDismissed, setVoiceNoticeDismissed] = useState(false);
 
   const voice = useVoice();
   const chatContainerRef = useRef<HTMLDivElement>(null);
@@ -198,6 +209,11 @@ export default function ChatInterface() {
               lastAnimatedIdRef.current = valid[valid.length - 1].id;
             }
           }
+        }
+
+        const storedSpeak = localStorage.getItem(STORAGE_KEYS.speakReplies);
+        if (storedSpeak === "true") {
+          setSpeakReplies(true);
         }
 
         const rawProfile = localStorage.getItem(STORAGE_KEYS.profile);
@@ -276,15 +292,47 @@ export default function ChatInterface() {
     };
   }, []);
 
-  const selectLanguage = useCallback((lang: Language) => {
-    setLanguage(lang);
-    setShowLanguagePrompt(false);
-    try {
-      localStorage.setItem(STORAGE_KEYS.language, lang);
-    } catch {
-      // Ignore storage errors
-    }
-  }, []);
+  const selectLanguage = useCallback(
+    (lang: Language) => {
+      voice.unlock();
+      voice.stop();
+      setLanguage(lang);
+      setShowLanguagePrompt(false);
+      try {
+        localStorage.setItem(STORAGE_KEYS.language, lang);
+      } catch {
+        // Ignore storage errors
+      }
+    },
+    [voice]
+  );
+
+  const toggleSpeakReplies = useCallback(() => {
+    voice.unlock();
+    setSpeakReplies((prev) => {
+      const next = !prev;
+      if (!next) {
+        voice.stop();
+      } else {
+        voice.clearUnavailable();
+        setVoiceNoticeDismissed(false);
+      }
+      try {
+        localStorage.setItem(STORAGE_KEYS.speakReplies, String(next));
+      } catch {
+        // Ignore storage errors
+      }
+      return next;
+    });
+  }, [voice]);
+
+  const handleTestVoice = useCallback(async () => {
+    voice.unlock();
+    voice.clearUnavailable();
+    setVoiceNoticeDismissed(false);
+    await voice.speak("Take a calm breath, my friend.", "en");
+    await voice.speak("शांत होकर एक गहरी साँस लो, मेरे दोस्त।", "hi");
+  }, [voice]);
 
   const handleSaveProfile = useCallback(
     (e: React.FormEvent) => {
@@ -317,6 +365,7 @@ export default function ChatInterface() {
     abortRef.current?.abort();
     voice.stop();
     setIsStreaming(false);
+    setSpeakReplies(false);
     setMessages([]);
     setProfile(EMPTY_PROFILE);
     setDraftProfile(EMPTY_PROFILE);
@@ -353,6 +402,7 @@ export default function ChatInterface() {
       if (!text || isStreaming) return;
 
       setErrorText(null);
+      voice.unlock();
       voice.stop();
 
       const userMsg: ChatMessage = { id: createId(), role: "user", content: text };
@@ -449,6 +499,11 @@ export default function ChatInterface() {
         if (!fullText.trim()) {
           setMessages((prev) => prev.filter((m) => m.id !== assistantId));
           setErrorText(COPY[language].errorFallback);
+        } else if (
+          speakReplies &&
+          res.headers.get("x-krishna-crisis") !== "true"
+        ) {
+          void voice.speak(fullText, language);
         }
       } catch (err) {
         if ((err as Error).name !== "AbortError") {
@@ -460,7 +515,7 @@ export default function ChatInterface() {
         abortRef.current = null;
       }
     },
-    [isStreaming, language, messages, profile, voice]
+    [isStreaming, language, messages, profile, speakReplies, voice]
   );
 
   const handleSubmit = (e: React.FormEvent) => {
@@ -543,7 +598,39 @@ export default function ChatInterface() {
           </h1>
         </div>
 
-        <div className="flex items-center gap-2 sm:gap-3">
+        <div className="flex items-center gap-1.5 sm:gap-2.5">
+          {/* Speak Replies Toggle & Stop Button */}
+          <button
+            type="button"
+            onClick={toggleSpeakReplies}
+            aria-pressed={speakReplies}
+            title={t.speakReplies}
+            className={`flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium transition ${speakReplies
+                ? "border-[#14B8A6]/60 bg-[#131C38] text-[#59E3D0]"
+                : "border-white/10 bg-[#0D142B] text-[#A8B0C4] hover:border-white/20 hover:text-[#F8F5EE]"
+              }`}
+          >
+            {speakReplies ? (
+              <Volume2 className="h-3.5 w-3.5" />
+            ) : (
+              <VolumeX className="h-3.5 w-3.5" />
+            )}
+            <span className="hidden md:inline">{t.speakReplies}</span>
+          </button>
+
+          {voice.isSpeaking && (
+            <button
+              type="button"
+              onClick={() => voice.stop()}
+              aria-label={t.stopVoice}
+              title={t.stopVoice}
+              className="flex items-center gap-1 rounded-full border border-[#FF9933]/60 bg-[#FF9933]/15 px-2.5 py-1 text-xs font-medium text-[#FF9933] transition hover:bg-[#FF9933]/25"
+            >
+              <Square className="h-3 w-3 fill-current" />
+              <span className="hidden sm:inline">{t.stopVoice}</span>
+            </button>
+          )}
+
           {/* Language Segmented Toggle */}
           <div
             className="flex items-center rounded-full border border-white/10 bg-[#0D142B] p-0.5 text-xs"
@@ -553,22 +640,20 @@ export default function ChatInterface() {
             <button
               type="button"
               onClick={() => selectLanguage("hi")}
-              className={`rounded-full px-2.5 py-1 font-medium transition ${
-                language === "hi"
+              className={`rounded-full px-2.5 py-1 font-medium transition ${language === "hi"
                   ? "bg-[#131C38] text-[#59E3D0] shadow-sm ring-1 ring-[#14B8A6]/40"
                   : "text-[#A8B0C4] hover:text-[#F8F5EE]"
-              }`}
+                }`}
             >
               हिन्दी
             </button>
             <button
               type="button"
               onClick={() => selectLanguage("en")}
-              className={`rounded-full px-2.5 py-1 font-medium transition ${
-                language === "en"
+              className={`rounded-full px-2.5 py-1 font-medium transition ${language === "en"
                   ? "bg-[#131C38] text-[#F2CA50] shadow-sm ring-1 ring-[#D4AF37]/40"
                   : "text-[#A8B0C4] hover:text-[#F8F5EE]"
-              }`}
+                }`}
             >
               English
             </button>
@@ -584,11 +669,10 @@ export default function ChatInterface() {
               }}
               aria-label={t.profileTitle}
               title={t.profileTitle}
-              className={`relative flex h-8 w-8 items-center justify-center rounded-full border transition ${
-                profileOpen || hasProfileData
+              className={`relative flex h-8 w-8 items-center justify-center rounded-full border transition ${profileOpen || hasProfileData
                   ? "border-[#D4AF37]/50 bg-[#131C38] text-[#F2CA50]"
                   : "border-white/10 bg-[#0D142B] text-[#A8B0C4] hover:border-white/20 hover:text-[#F8F5EE]"
-              }`}
+                }`}
             >
               <User className="h-4 w-4" />
               {hasProfileData && (
@@ -667,6 +751,13 @@ export default function ChatInterface() {
                   >
                     {t.saveProfile}
                   </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleTestVoice()}
+                    className="w-full rounded-lg border border-[#14B8A6]/40 bg-[#131C38] px-3 py-1.5 text-xs font-medium text-[#59E3D0] transition hover:border-[#59E3D0]"
+                  >
+                    {t.testVoice}
+                  </button>
                 </form>
               </div>
             )}
@@ -676,11 +767,10 @@ export default function ChatInterface() {
           <button
             type="button"
             onClick={handleClearData}
-            className={`flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium transition ${
-              confirmClear
+            className={`flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium transition ${confirmClear
                 ? "border-[#FF9933]/70 bg-[#FF9933]/15 text-[#FF9933]"
                 : "border-white/10 bg-[#0D142B] text-[#A8B0C4] hover:border-white/20 hover:text-[#F8F5EE]"
-            }`}
+              }`}
           >
             <Trash2 className="h-3.5 w-3.5" />
             <span className="hidden sm:inline">
@@ -692,8 +782,24 @@ export default function ChatInterface() {
 
       {/* Center-top 3D AvatarStage */}
       <section className="relative z-10 shrink-0 pt-2 pb-1 text-center">
-        <AvatarStage speaking={isStreaming || voice.isSpeaking} />
+        <AvatarStage
+          speaking={isStreaming || voice.isSpeaking}
+          amplitude={voice.amplitude}
+        />
         <p className="mt-0.5 text-xs tracking-wide text-[#A8B0C4]">{t.subtitle}</p>
+        {voice.voiceUnavailable && !voiceNoticeDismissed && (
+          <div className="mx-auto mt-1.5 inline-flex items-center gap-2 rounded-full border border-white/10 bg-[#0D142B]/90 px-3 py-0.5 text-[11px] text-[#A8B0C4]">
+            <span>{t.voiceUnavailable}</span>
+            <button
+              type="button"
+              onClick={() => setVoiceNoticeDismissed(true)}
+              aria-label="Dismiss"
+              className="text-[#A8B0C4] hover:text-[#F8F5EE]"
+            >
+              <X className="h-3 w-3" />
+            </button>
+          </div>
+        )}
       </section>
 
       {/* Scrollable Chat Area */}
@@ -721,11 +827,10 @@ export default function ChatInterface() {
                   className={`flex w-full ${isUser ? "justify-end" : "justify-start"}`}
                 >
                   <div
-                    className={`group relative max-w-[88%] rounded-2xl px-4 py-3 text-sm leading-relaxed sm:max-w-[78%] ${
-                      isUser
+                    className={`group relative max-w-[88%] rounded-2xl px-4 py-3 text-sm leading-relaxed sm:max-w-[78%] ${isUser
                         ? "border border-[#D4AF37]/25 bg-[#131C38] text-[#F8F5EE]"
                         : "border border-[#14B8A6]/20 bg-[#0D142B]/90 text-[#F8F5EE]"
-                    }`}
+                      }`}
                   >
                     {isWaitingFirstToken ? (
                       <div
