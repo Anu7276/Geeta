@@ -10,7 +10,10 @@ export const RIBBON_CONFIG = {
   widthMaxPx: 64,             // Max ribbon width in CSS px
   tileWidthMult: 8.0,         // Tile length (~0.44 U) so each run shows >= 1 full phrase
   safeMarginFrac: 0.05,       // Vertical viewport 5% safety fit
-  bleedEdges: false,          // Default false: both tips stay inside frame
+  bleedEdges: true,           // Edge-to-edge bleed (false keeps free-tip look)
+  leadOutTargetAngleDeg: 3.0, // Slightly rising right exit heading (deg)
+  leadOutBlendLenU: 0.15,     // Arc length over which tail blends to +3 deg
+  textRunAFromEdge: true,     // Extend Run A to start at the left visible edge
 
   // 50 waypoints in text units U (idx 0 = start top-left, idx 49 = end bottom-right)
   waypoints: [
@@ -27,18 +30,18 @@ export const RIBBON_CONFIG = {
   ],
   twistTurnIndices: [6.5, 31.0, 40.0],
   minRadiusOrdU: 0.080,
-  minRadiusTwistU: 0.035,
+  minRadiusTwistU: 0.055,     // Open elliptical turns (never tighter than band width)
   minSamples: 950,
   maxSamples: 1200,
   samplesPer90Deg: 24,        // >= 24 samples per 90 deg at twist turns
-  profileSigmaWidths: 0.4,    // Gaussian smoothing sigma = 0.4 * band width
+  profileSigmaWidths: 0.5,    // Smooth profile transitions
 
-  // Band shape: tapers & twist-turn pinches
+  // Band shape: tapers & gentle elliptical turns (no pinched waist)
   startTaperU: 0.10,          // 0 -> w0 over first 0.10 U (smootherstep)
   endTaperU: 0.30,            // w0 -> 0 over last 0.30 U (smootherstep)
-  pinchAmount: 0.48,
-  pinchHalfWidths: 1.6,
-  twistPeakDeg: 60,
+  pinchAmount: 0.82,          // Gentle narrowing (no pinched crease)
+  pinchHalfWidths: 2.2,       // Smooth over ±2.2 * w0 of arc length
+  twistPeakDeg: 38,           // Graceful 3D turn (~0.79 projected width)
 
   // Layering & depth
   useFrontCanvas: false,

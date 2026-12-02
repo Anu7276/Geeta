@@ -139,6 +139,7 @@ for (const s of PARAM_SLIDERS) {
 const ctrlRef = document.getElementById("ctrl-ref");
 const valRef = document.getElementById("val-ref");
 const refImg = document.getElementById("lab-ref-img");
+const ctrlBleed = document.getElementById("ctrl-bleed");
 const ctrlMarquee = document.getElementById("ctrl-marquee");
 const ctrlIdle = document.getElementById("ctrl-idle");
 const ctrlGlow = document.getElementById("ctrl-glow");
@@ -152,6 +153,7 @@ const labOverlay = document.getElementById("lab-overlay");
 const fpsEl = document.getElementById("lab-fps");
 const metricsEl = document.getElementById("lab-metrics");
 
+ctrlBleed.checked = RIBBON_CONFIG.bleedEdges;
 ctrlMarquee.checked = RIBBON_CONFIG.marqueeEnabled;
 ctrlGlow.checked = RIBBON_CONFIG.glowEnabled;
 
@@ -177,6 +179,10 @@ ctrlRef.addEventListener("input", () => {
   refImg.style.opacity = String(op);
 });
 
+ctrlBleed.addEventListener("change", () => {
+  ribbon._updateParams({ bleedEdges: ctrlBleed.checked });
+  ribbon.resize();
+});
 ctrlMarquee.addEventListener("change", () => ribbon._updateParams({ marqueeEnabled: ctrlMarquee.checked }));
 ctrlIdle.addEventListener("change", () => ribbon.setIdle(ctrlIdle.checked));
 ctrlGlow.addEventListener("change", () => ribbon._updateParams({ glowEnabled: ctrlGlow.checked }));

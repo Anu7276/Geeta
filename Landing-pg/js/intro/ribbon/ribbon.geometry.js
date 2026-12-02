@@ -197,6 +197,8 @@ export class RibbonGeometry {
     this.geometry = new THREE.BufferGeometry();
     this.sampleCount = 0;
     this.totalArcLength = 0;
+    this.sIn = 0;
+    this.sOut = 0;
     this.pathLengthU = 0;
     this.minROrdU = 0;
     this.minRTwistU = 0;
@@ -397,33 +399,59 @@ export class RibbonGeometry {
     }
     this.maxDeviationU = maxDev;
 
-    // 3. Optional edge-to-edge bleed (default false: both tips stay inside frame)
+    // 3. Optional edge-to-edge bleed (lead-in horizontal from left edge, lead-out blended to +3° right)
     let fullPts = corePts;
     let fullWp = Array.from(baseWp);
     if (cfg.bleedEdges) {
       const tStartX = corePts[1][0] - corePts[0][0];
       const tStartY = corePts[1][1] - corePts[0][1];
       const tStartL = Math.hypot(tStartX, tStartY) || 1;
-      const extStart = Math.max(0.15, (corePts[0][0] - (cfg.leadInStartX ?? -1.2)) / Math.max(0.2, tStartX / tStartL));
+      let dirInX = tStartX / tStartL;
+      let dirInY = tStartY / tStartL;
+      const dxIn = Math.max(0.15, corePts[0][0] - (cfg.leadInStartX ?? -1.2));
+      // Clamp vertical drift across lead-in to <= 0.01 U
+      const maxSlopeIn = 0.01 / dxIn;
+      if (Math.abs(dirInY / Math.max(0.2, dirInX)) > maxSlopeIn) {
+        dirInY = Math.sign(dirInY) * maxSlopeIn * dirInX;
+        const l = Math.hypot(dirInX, dirInY) || 1;
+        dirInX /= l;
+        dirInY /= l;
+      }
+      const extStart = dxIn / Math.max(0.2, dirInX);
       const leadInPts = [];
       const leadInWp = [];
-      for (let k = 25; k >= 1; k--) {
-        const f = (k / 25) * extStart;
-        leadInPts.push([corePts[0][0] - (tStartX / tStartL) * f, corePts[0][1] - (tStartY / tStartL) * f]);
+      for (let k = 28; k >= 1; k--) {
+        const f = (k / 28) * extStart;
+        leadInPts.push([corePts[0][0] - dirInX * f, corePts[0][1] - dirInY * f]);
         leadInWp.push(-k * 0.04);
       }
 
+      // Lead-out: blend tail end tangent to +3° (slightly rising) over ~0.15 U
       const tEndX = corePts[M - 1][0] - corePts[M - 2][0];
       const tEndY = corePts[M - 1][1] - corePts[M - 2][1];
-      const tEndL = Math.hypot(tEndX, tEndY) || 1;
-      const extEnd = Math.max(0.15, ((cfg.leadOutEndX ?? 1.2) - corePts[M - 1][0]) / Math.max(0.2, tEndX / tEndL));
+      const angStart = Math.atan2(tEndY, tEndX);
+      const angTarget = (cfg.leadOutTargetAngleDeg ?? 3.0) * DEG2RAD;
+      const blendLen = Math.max(0.05, cfg.leadOutBlendLenU ?? 0.15);
+      const targetEndX = cfg.leadOutEndX ?? 1.2;
+
       const leadOutPts = [];
       const leadOutWp = [];
-      for (let k = 1; k <= 25; k++) {
-        const f = (k / 25) * extEnd;
-        leadOutPts.push([corePts[M - 1][0] + (tEndX / tEndL) * f, corePts[M - 1][1] + (tEndY / tEndL) * f]);
-        leadOutWp.push(49 + k * 0.04);
+      let curX = corePts[M - 1][0];
+      let curY = corePts[M - 1][1];
+      let sOutAccum = 0;
+      const stepOut = 0.018;
+      let stepIdx = 1;
+      while (curX < targetEndX && stepIdx < 220) {
+        const t = smoothstep(0, blendLen, sOutAccum);
+        const ang = lerp(angStart, angTarget, t);
+        curX += stepOut * Math.cos(ang);
+        curY += stepOut * Math.sin(ang);
+        sOutAccum += stepOut;
+        leadOutPts.push([curX, curY]);
+        leadOutWp.push(49 + stepIdx * 0.04);
+        stepIdx++;
       }
+
       fullPts = [...leadInPts, ...corePts, ...leadOutPts];
       fullWp = [...leadInWp, ...fullWp, ...leadOutWp];
     }
@@ -479,6 +507,36 @@ export class RibbonGeometry {
       this.arcLen[i] = sU * uScale;
     }
     this.totalArcLength = totalArcU * uScale;
+
+    // Compute visible-area entry (sIn) and exit (sOut) arc lengths
+    if (cfg.bleedEdges && cfg.viewHalfU) {
+      const vhU = cfg.viewHalfU / layoutScale;
+      let foundIn = 0;
+      let foundOut = this.totalArcLength;
+      for (let i = 0; i < totalSamples - 1; i++) {
+        const x0 = this.samplePosU[i * 2];
+        const x1 = this.samplePosU[(i + 1) * 2];
+        if (x0 <= -vhU && x1 > -vhU) {
+          const f = (-vhU - x0) / Math.max(1e-6, x1 - x0);
+          foundIn = lerp(this.arcLen[i], this.arcLen[i + 1], f);
+          break;
+        }
+      }
+      for (let i = totalSamples - 1; i > 0; i--) {
+        const x0 = this.samplePosU[(i - 1) * 2];
+        const x1 = this.samplePosU[i * 2];
+        if (x0 < vhU && x1 >= vhU) {
+          const f = (vhU - x0) / Math.max(1e-6, x1 - x0);
+          foundOut = lerp(this.arcLen[i - 1], this.arcLen[i], f);
+          break;
+        }
+      }
+      this.sIn = foundIn;
+      this.sOut = Math.max(foundIn + 1, foundOut);
+    } else {
+      this.sIn = 0;
+      this.sOut = this.totalArcLength;
+    }
 
     this.centerlineU = [];
     for (let i = 0; i < totalSamples; i += 4) {
@@ -638,13 +696,21 @@ export class RibbonGeometry {
     }
     this.minProjWidthRatio = minProj;
 
-    // 6. Three explicit text runs (1.2w fade at both ends)
+    // 6. Three explicit text runs (1.2w fade at both ends; Run A starts at left visible edge when bleedEdges)
     const runs = cfg.textRuns || [];
     const fadeW = Math.max(1, (cfg.textFadeWidths ?? 1.2) * widthDesign);
-    const runArcRanges = runs.map((r) => {
+    const runArcRanges = runs.map((r, idx) => {
       const i0 = findWpArc(r.start);
       const i1 = findWpArc(r.end);
-      return { s0: this.arcLen[i0], s1: this.arcLen[i1], flip: r.flip ? 1.0 : 0.0, i0, i1 };
+      const fromEdge = idx === 0 && cfg.bleedEdges && cfg.textRunAFromEdge;
+      return {
+        s0: fromEdge ? this.sIn : this.arcLen[i0],
+        s1: this.arcLen[i1],
+        flip: r.flip ? 1.0 : 0.0,
+        fromEdge,
+        i0,
+        i1,
+      };
     });
     this.runRangesU = runArcRanges.map((r) => ({ i0: r.i0, i1: r.i1, flip: r.flip }));
 
@@ -669,8 +735,10 @@ export class RibbonGeometry {
       let flip = 0.0;
       for (let k = 0; k < runArcRanges.length; k++) {
         const rr = runArcRanges[k];
-        if (s >= rr.s0 - fadeW && s <= rr.s1 + fadeW) {
-          const m = smoothstep(rr.s0 - fadeW, rr.s0, s) * (1 - smoothstep(rr.s1, rr.s1 + fadeW, s));
+        const leftStart = rr.fromEdge ? rr.s0 : rr.s0 - fadeW;
+        const leftEnd = rr.fromEdge ? rr.s0 + fadeW : rr.s0;
+        if (s >= leftStart && s <= rr.s1 + fadeW) {
+          const m = smoothstep(leftStart, leftEnd, s) * (1 - smoothstep(rr.s1, rr.s1 + fadeW, s));
           if (m > mask) {
             mask = m;
             flip = rr.flip;
@@ -696,7 +764,8 @@ export class RibbonGeometry {
   update({ head, settle, idleTime, idleEnabled }) {
     const cfg = this.config;
     const totalArc = this.totalArcLength;
-    const headS = clamp(head, 0, 1) * totalArc;
+    const h = clamp(head, 0, 1);
+    const headS = h <= 0 ? 0 : h >= 1 ? totalArc : lerp(this.sIn, this.sOut, h);
     const settleScale = lerp(cfg.settleScale ?? 1.06, 1.0, clamp(settle, 0, 1));
 
     const fullW = cfg.widthDesign ?? cfg.width;
