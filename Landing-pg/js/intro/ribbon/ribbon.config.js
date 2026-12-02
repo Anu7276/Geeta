@@ -1,105 +1,121 @@
 /**
- * Configuration for the 3D Sanskrit Ribbon (cursive 3-loop path, left to right).
+ * Configuration for the 3D Sanskrit Ribbon (Revision 10 finishing pass).
  * Spatial units: 1 U = stageW * inkWidthRatio (text ink width).
  */
 export const RIBBON_CONFIG = {
   // Path & responsive scale
   inkWidthRatio: 0.98,        // 1 U = stageW * 0.98
-  widthU: 0.060,              // Band width in U
-  widthMinPx: 22,             // Min ribbon width in CSS px
+  widthU: 0.055,              // Band width w0 in U
+  widthMinPx: 20,             // Min ribbon width in CSS px
   widthMaxPx: 64,             // Max ribbon width in CSS px
-  tileWidthMult: 7.5,         // Tile world length = 7.5 * width
-  safeMarginFrac: 0.05,       // Vertical viewport margin (5% top/bottom)
+  tileWidthMult: 8.0,         // Tile length (~0.44 U) so each run shows >= 1 full phrase
+  safeMarginFrac: 0.05,       // Vertical viewport 5% safety fit
+  bleedEdges: false,          // Default false: both tips stay inside frame
 
-  // 67 waypoints in text units U (origin = text/stage centre, x right, y up)
+  // 50 waypoints in text units U (idx 0 = start top-left, idx 49 = end bottom-right)
   waypoints: [
-    [-0.791, -0.125], [-0.709, -0.102], [-0.652, -0.083], [-0.578, -0.049], [-0.505, -0.017],
-    [-0.431, 0.016], [-0.382, 0.042], [-0.333, 0.069], [-0.292, 0.085], [-0.264, 0.081],
-    [-0.258, 0.059], [-0.266, 0.024], [-0.286, -0.017], [-0.312, -0.058], [-0.342, -0.097],
-    [-0.366, -0.123], [-0.32, -0.092], [-0.26, -0.06], [-0.211, -0.042], [-0.162, -0.025],
-    [-0.113, -0.004], [-0.064, 0.017], [-0.015, 0.041], [0.034, 0.063], [0.083, 0.081],
-    [0.128, 0.092], [0.149, 0.094], [0.155, 0.069], [0.149, 0.037], [0.132, 0.0],
-    [0.106, -0.037], [0.074, -0.074], [0.034, -0.107], [-0.015, -0.145], [-0.056, -0.166],
-    [-0.092, -0.172], [-0.062, -0.11], [-0.035, -0.087], [-0.002, -0.068], [0.038, -0.051],
-    [0.083, -0.033], [0.132, -0.015], [0.181, 0.0], [0.23, 0.025], [0.279, 0.051],
-    [0.328, 0.074], [0.377, 0.092], [0.426, 0.11], [0.455, 0.119], [0.479, 0.1],
-    [0.489, 0.061], [0.482, 0.025], [0.463, -0.007], [0.435, -0.043], [0.402, -0.069],
-    [0.369, -0.096], [0.33, -0.127], [0.284, -0.142], [0.337, -0.088], [0.386, -0.064],
-    [0.435, -0.045], [0.5, -0.025], [0.574, -0.011], [0.623, -0.001], [0.672, 0.007],
-    [0.721, 0.014], [0.802, 0.028],
+    [-0.584, 0.182], [-0.469, 0.18], [-0.336, 0.184], [-0.202, 0.185], [-0.096, 0.18],
+    [-0.011, 0.167], [0.036, 0.142], [0.031, 0.111], [-0.024, 0.089], [-0.131, 0.08],
+    [-0.256, 0.082], [-0.371, 0.078], [-0.464, 0.062], [-0.522, 0.027], [-0.553, -0.027],
+    [-0.556, -0.08], [-0.533, -0.124], [-0.478, -0.154], [-0.389, -0.154], [-0.291, -0.147],
+    [-0.193, -0.136], [-0.104, -0.116], [-0.024, -0.084], [0.056, -0.06], [0.136, -0.036],
+    [0.216, -0.012], [0.296, 0.024], [0.367, 0.062], [0.438, 0.089], [0.509, 0.093],
+    [0.562, 0.067], [0.591, 0.013], [0.573, -0.04], [0.518, -0.084], [0.42, -0.12],
+    [0.313, -0.147], [0.198, -0.166], [0.091, -0.178], [0.036, -0.184], [0.004, -0.198],
+    [-0.01, -0.22], [0.008, -0.239], [0.056, -0.252], [0.127, -0.257], [0.224, -0.253],
+    [0.331, -0.242], [0.438, -0.238], [0.544, -0.245], [0.624, -0.259], [0.653, -0.268],
   ],
-  tipIndices: [15, 35, 57],   // Hairpin tip indices at bottom of each loop
-  topIndices: [9, 26, 48],    // Loop top indices
-  minRadiusW: 0.80,           // Minimum bend radius R(s) >= minRadiusW * width
-  minSamples: 900,            // Adaptive curvature-proportional sampling min
-  maxSamples: 1200,           // Adaptive curvature-proportional sampling max
-  samplesPer90Deg: 18,        // >= 16 samples per 90 deg of turning
+  twistTurnIndices: [6.5, 31.0, 40.0],
+  minRadiusOrdU: 0.080,
+  minRadiusTwistU: 0.035,
+  minSamples: 950,
+  maxSamples: 1200,
+  samplesPer90Deg: 24,        // >= 24 samples per 90 deg at twist turns
+  profileSigmaWidths: 0.4,    // Gaussian smoothing sigma = 0.4 * band width
 
-  // Frames, depth & text-bearing mask
-  baseTiltDeg: 15,            // Base twist about T for subtle 3D feel
-  tipTwistDeg: 50,            // Peak twist at bottom tips (deg; >= 0.5x projected width)
-  topTwistDeg: 25,            // Peak twist at loop tops (deg)
-  twistWidths: 3.5,           // Smootherstep twist ramp ±3.5 widths
-  depthAmpU: 0.07,            // z = +A on rising strands, -A on return strands (in U)
-  depthTransWidths: 3.0,      // Smooth z transition over ±3.0 widths (aligned with twist)
-  frontSign: 1,               // +1: rising strands in front; -1: flips front/back
-  textMinCos: 0.35,           // T_s.x > 0.35 * |T_s| (~±70 deg) for text-bearing strands
-  textMinRunU: 0.12,          // Hide any visible text run shorter than 0.12 U
-  returnDim: 0.65,            // Return strand surface/edge alpha multiplier
+  // Band shape: tapers & twist-turn pinches
+  startTaperU: 0.10,          // 0 -> w0 over first 0.10 U (smootherstep)
+  endTaperU: 0.30,            // w0 -> 0 over last 0.30 U (smootherstep)
+  pinchAmount: 0.48,
+  pinchHalfWidths: 1.6,
+  twistPeakDeg: 60,
 
-  // Band, tip taper & texture mapping
-  width: 58.8,                // Design-unit width (recomputed by computeLayout)
-  tileWorldLength: 441,       // Recomputed as tileWidthMult * width
-  tipTaperFrac: 1.2,          // Head tip tapers to a soft point over tipTaperFrac * width
-  tipGlowFrac: 0.06,          // Short white-hot highlight fade behind head
-  glintWidthFrac: 0.08,       // Glint band width as fraction of total arc
-  glintBoost: 1.6,            // Text/edge intensity multiplier inside glint
+  // Layering & depth
+  useFrontCanvas: false,
+  zStartU: -0.10,
+  zSpanU: 0.06,
 
-  // Marquee text scroll
+  // Three text runs only (1.2w fade at both ends)
+  textRuns: [
+    { name: "Run A", start: 1.3, end: 4.6, flip: 0 },
+    { name: "Run B", start: 17.3, end: 21.0, flip: 0 },
+    { name: "Run C", start: 34.0, end: 37.3, flip: 1 },
+  ],
+  textFadeWidths: 1.2,
+
+  // Band, tip highlight & glint
+  width: 53.9,
+  tileWorldLength: 431,
+  tipTaperFrac: 1.2,
+  tipGlowFrac: 0.06,
+  glintWidthFrac: 0.08,
+  glintBoost: 1.6,
+
+  // Marquee text scroll (2.0x boost easing to calm 70 design units/s)
   marqueeEnabled: true,
-  marqueeSpeed: 110,          // Design units/sec
-  marqueeEntranceBoost: 2.0,  // Speed multiplier at start, easing to 1.0 with settle
+  marqueeSpeed: 70,
+  marqueeIdleSpeed: 70,
+  marqueeEntranceBoost: 2.0,
 
   // Settle choreography
-  settleScale: 1.10,          // Waypoints scaled 1.10 -> 1.00 about origin
-  settleDollyMult: 1.06,      // Halved camera dolly (1.06 -> 1.00)
-  settleYawDeg: -1.25,        // Halved camera yaw (-1.25 -> 0)
+  settleScale: 1.06,
+  settleDollyMult: 1.04,
+  settleYawDeg: -1.0,
   ribbonSettleScale: false,
 
-  // Texture appearance (Amita Bold, ~52% of band width)
+  // Texture appearance (Amita Bold, #ffd21f, single lotus between phrases)
   texWidth: 2048,
   texHeight: 256,
   mantraText: "ॐ नमो भगवते वासुदेवाय ॥",
   fontFamily: "Amita",
   fontWeight: "700",
-  fontSizePx: 118,            // ~52% visual height on 256px canvas
-  textColorTop: "#ffe9a8",
-  textColorMid: "#f5c66a",
-  textColorBot: "#ffb347",
+  fontSizePx: 118,
+  textColor: "#ffd21f",
 
-  // Material & shader look
-  baseAlphaMin: 0.10,
-  baseAlphaMax: 0.16,
-  edgeWidth: 0.06,
-  emissiveBoost: 1.45,
-  farAlphaScale: 0.62,
-  farDimScale: 0.78,
+  // Glassy amber material & colour stops
+  rimStop: 0.03,
+  rimColor: "#ffe68a",
+  rimAlpha: 0.92,
+  centerAlpha: 0.22,
+  specularV: 0.30,
+  specularIntensity: 0.35,
+  twistHotRatio: 0.70,
+  twistHotMix: 0.60,
+  backDim: 0.70,
+  emissiveBoost: 1.35,
   zSoftWidth: 16.0,
 
-  // Halo mesh
+  // Halo mesh (1.9x width, orange (255,140,0), peak 0.28, MAX blending)
   glowEnabled: true,
-  haloWidthMult: 1.4,
-  haloOpacity: 0.24,
+  haloWidthMult: 1.9,
+  haloOpacity: 0.28,
+  haloFalloffWidth: 0.30,
 
-  // Particles (quality tier "high" only)
+  // Sparkle dust (tier "high" only, merged head trail + edge dust)
   maxParticles: 140,
 
-  // Idle motion (subtle z + twist breathing only, no 2D layout drift)
-  idleTwistDeg: 2.5,          // <= 3 deg
-  idleZAmpU: 0.008,           // <= 0.01 U
-  idlePeriodSec: 7.5,
+  // Idle silk flutter (damped to 40% on text-bearing runs)
+  idleTwistDeg: 2.2,
+  idleFlutterAmpU: 0.006,
+  idleFlutterWaveU: 0.9,
+  idleTextDamp: 0.40,
+  idlePeriodSec: 7.0,
   idleGlintPeriodSec: 5.0,
   lowTierFps: 30,
+
+  // Exit timings
+  exitGlowSec: 0.25,
+  exitBodySec: 0.35,
 
   // Camera & adaptive quality
   fovDeg: 30,

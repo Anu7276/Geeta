@@ -16,21 +16,24 @@ function lerp(a, b, t) {
 const RIBBON_VERT = /* glsl */ `
   attribute float aArc;
   attribute float aTextMask;
+  attribute float aRunFlip;
+  attribute float aTwistHot;
   attribute float aProjWidthRatio;
-  attribute float aCurvR;
   varying vec2 vUv;
   varying float vWorldZ;
   varying float vArc;
   varying float vTextMask;
+  varying float vRunFlip;
+  varying float vTwistHot;
   varying float vProjWidthRatio;
-  varying float vCurvR;
 
   void main() {
     vUv = uv;
     vArc = aArc;
     vTextMask = aTextMask;
+    vRunFlip = aRunFlip;
+    vTwistHot = aTwistHot;
     vProjWidthRatio = aProjWidthRatio;
-    vCurvR = aCurvR;
     vec4 worldPos = modelMatrix * vec4(position, 1.0);
     vWorldZ = worldPos.z;
     gl_Position = projectionMatrix * viewMatrix * worldPos;
@@ -46,18 +49,19 @@ const RIBBON_FRAG = /* glsl */ `
   uniform float uHeadS;
   uniform float uTotalArc;
   uniform float uTipGlowFrac;
+  uniform float uHeadFlash;
   uniform float uGlint;
   uniform float uGlintWidthFrac;
   uniform float uGlintBoost;
-  uniform float uBaseAlphaMin;
-  uniform float uBaseAlphaMax;
-  uniform float uEdgeWidth;
+  uniform float uRimAlpha;
+  uniform float uCenterAlpha;
+  uniform float uSpecularV;
+  uniform float uSpecularInt;
+  uniform float uBackDim;
   uniform float uEmissiveBoost;
-  uniform float uFarAlphaScale;
-  uniform float uFarDimScale;
-  uniform float uReturnDim;
   uniform float uEdgeGlowOn;
   uniform float uTipGlowOn;
+  uniform float uGlowFade;
   uniform vec3 uDebugTint;
   uniform float uDebugMix;
   uniform float uLaneDebug;
@@ -66,18 +70,37 @@ const RIBBON_FRAG = /* glsl */ `
   varying float vWorldZ;
   varying float vArc;
   varying float vTextMask;
+  varying float vRunFlip;
+  varying float vTwistHot;
   varying float vProjWidthRatio;
-  varying float vCurvR;
+
+  vec3 amberRamp(float d) {
+    vec3 cRim  = vec3(1.000, 0.902, 0.541); // #ffe68a
+    vec3 c04   = vec3(1.000, 0.714, 0.098); // #ffb619
+    vec3 c10   = vec3(0.878, 0.541, 0.000); // #e08a00
+    vec3 c18   = vec3(0.588, 0.286, 0.000); // #964900
+    vec3 c26   = vec3(0.376, 0.169, 0.000); // #602b00
+    vec3 cMid  = vec3(0.157, 0.063, 0.000); // #281000
+
+    vec3 col = mix(cRim, c04, smoothstep(0.025, 0.04, d));
+    col = mix(col, c10, smoothstep(0.04, 0.10, d));
+    col = mix(col, c18, smoothstep(0.10, 0.18, d));
+    col = mix(col, c26, smoothstep(0.18, 0.26, d));
+    col = mix(col, cMid, smoothstep(0.26, 0.48, d));
+    return col;
+  }
 
   void main() {
-    if (uSide < 0.0 && vWorldZ > uZSoftWidth) discard;
-    if (uSide > 0.0 && vWorldZ < -uZSoftWidth) discard;
+    if (uSide < -0.5 && vWorldZ > uZSoftWidth) discard;
+    if (uSide > 0.5 && vWorldZ < -uZSoftWidth) discard;
     if (vArc > uHeadS) discard;
 
-    float seamFront = smoothstep(-uZSoftWidth, uZSoftWidth, vWorldZ);
-    float seamFactor = uSide > 0.0 ? seamFront : (1.0 - seamFront);
+    float seamFactor = 1.0;
+    if (abs(uSide) > 0.5) {
+      float seamFront = smoothstep(-uZSoftWidth, uZSoftWidth, vWorldZ);
+      seamFactor = uSide > 0.0 ? seamFront : (1.0 - seamFront);
+    }
 
-    // Glint band (~8% of path) traveling left to right
     float glintBand = 0.0;
     if (uGlint > 0.001 && uGlint < 0.999) {
       float gw = max(1.0, uTotalArc * uGlintWidthFrac);
@@ -87,46 +110,55 @@ const RIBBON_FRAG = /* glsl */ `
     }
     float glintMult = 1.0 + (uGlintBoost - 1.0) * glintBand;
 
-    float edgeDist = min(vUv.y, 1.0 - vUv.y);
-    float baseAlpha = mix(uBaseAlphaMax, uBaseAlphaMin, smoothstep(0.0, 0.35, edgeDist));
-    vec3 goldBase = mix(vec3(0.98, 0.78, 0.36), vec3(0.72, 0.48, 0.16), smoothstep(0.0, 0.5, edgeDist));
-    vec3 whiteHot = vec3(1.0, 0.957, 0.812); // #fff4cf
+    float dEdge = min(vUv.y, 1.0 - vUv.y);
+    float aa = max(fwidth(dEdge), 0.002);
+    float edgeAA = smoothstep(0.0, aa * 1.5, dEdge);
 
-    // Glow normalization: attenuate edge/tip glow where projected width narrows or curvature is tight
-    float glowNorm = smoothstep(0.25, 0.7, vProjWidthRatio);
-    float tipTurnMask = smoothstep(1.2, 2.5, vCurvR);
+    vec3 glassCol = amberRamp(dEdge);
+    float rimLine = 1.0 - smoothstep(0.020, 0.032, dEdge);
+    float fillAlpha = mix(uRimAlpha, uCenterAlpha, smoothstep(0.03, 0.42, dEdge));
+    float baseAlpha = max(fillAlpha, rimLine);
 
-    // Tip-only white-hot highlight + extra edge glow over ~6% of path (suppressed at tight turns)
+    // Soft specular streak at v ~ 0.30 modulated slowly along arc & by glint
+    float specWave = 0.65 + 0.35 * sin(vArc * 0.011);
+    float spec = exp(-pow((vUv.y - uSpecularV) / 0.055, 2.0)) * uSpecularInt * (specWave + glintBand * 0.8);
+    glassCol += vec3(1.0, 0.88, 0.55) * spec;
+
+    // Hot spots where projected width ratio drops below 0.7 (up to 60% white-gold)
+    float hotMask = smoothstep(0.70, 0.38, vProjWidthRatio);
+    vec3 whiteGold = vec3(1.0, 0.941, 0.667); // (255, 240, 170)
+    glassCol = mix(glassCol, whiteGold, hotMask * 0.60);
+
+    // Rim highlight control
+    glassCol = mix(glassCol * (0.4 + 0.6 * uEdgeGlowOn), glassCol, smoothstep(0.0, 0.04, dEdge));
+
+    // Arrival head bloom + initial flash
     float tipLen = max(1.0, uTotalArc * uTipGlowFrac);
     float distToHead = max(0.0, uHeadS - vArc);
-    float tipGlow = exp(-distToHead / (tipLen * 0.42)) * step(1.0, uHeadS) * glowNorm * tipTurnMask * uTipGlowOn;
-    float tipFade = smoothstep(0.0, 6.0, distToHead);
-
-    float softEdge = 1.0 - smoothstep(0.0, uEdgeWidth, edgeDist);
-    float coreEdge = 1.0 - smoothstep(0.0, uEdgeWidth * 0.28, edgeDist);
-    vec3 edgeColor = mix(vec3(1.0, 0.89, 0.54), whiteHot, tipGlow * 0.65)
-      * (softEdge * 0.60 + coreEdge * 0.90) * (glintMult + tipGlow * 0.55) * glowNorm * uEdgeGlowOn;
-    float edgeAlpha = (softEdge * 0.50 + coreEdge * 0.45) * glowNorm * uEdgeGlowOn;
+    float tipGlow = exp(-distToHead / (tipLen * 0.42)) * step(1.0, uHeadS) * uTipGlowOn * uGlowFade;
+    float tipFade = smoothstep(0.0, 5.0, distToHead);
+    glassCol += whiteGold * (tipGlow * 0.75 + uHeadFlash * 0.45 * tipGlow);
 
     vec3 texRgb = vec3(0.0);
     float texAlpha = 0.0;
     if (uHasMap > 0.5 && vTextMask > 0.005) {
-      vec4 texel = texture2D(uMap, vec2(vUv.x - uScroll, vUv.y));
+      float flip = step(0.5, vRunFlip);
+      float uTex = mix(vUv.x - uScroll, -vUv.x - uScroll, flip);
+      float vTex = mix(vUv.y, 1.0 - vUv.y, flip);
+      vec4 texel = texture2D(uMap, vec2(uTex, vTex));
       texRgb = texel.rgb * uEmissiveBoost * glintMult;
       texAlpha = texel.a * vTextMask;
     }
 
-    float surfaceDim = mix(uReturnDim, 1.0, vTextMask);
-    vec3 tipHighlight = whiteHot * tipGlow * 0.75;
-    vec3 rgb = goldBase + texRgb * texAlpha + edgeColor + tipHighlight;
-    float a = clamp((baseAlpha + edgeAlpha) * surfaceDim + texAlpha * 0.95 + tipGlow * 0.45, 0.0, 1.0) * tipFade;
-
-    float farFactor = smoothstep(-220.0, 40.0, vWorldZ);
-    a *= mix(uFarAlphaScale, 1.0, farFactor);
-    rgb *= mix(uFarDimScale, 1.0, farFactor);
+    vec3 rgb = glassCol + texRgb * texAlpha;
+    if (!gl_FrontFacing) {
+      rgb *= uBackDim;
+    }
+    float a = clamp(baseAlpha + texAlpha * 0.95 + tipGlow * 0.35, 0.0, 1.0) * tipFade * edgeAA;
 
     if (uLaneDebug > 0.5) {
-      vec3 laneCol = mix(vec3(0.35, 0.45, 0.65), vec3(0.25, 0.85, 0.45), vTextMask);
+      vec3 laneCol = mix(vec3(0.30, 0.38, 0.55), vec3(0.25, 0.85, 0.45), vTextMask);
+      if (vRunFlip > 0.5 && vTextMask > 0.1) laneCol = vec3(0.95, 0.60, 0.20);
       rgb = mix(rgb, laneCol, 0.55);
       a = max(a, 0.55);
     }
@@ -169,6 +201,9 @@ const HALO_FRAG = /* glsl */ `
   uniform float uHeadS;
   uniform float uHaloOpacity;
   uniform float uHaloBoost;
+  uniform float uHaloWidthMult;
+  uniform float uHaloFalloffWidth;
+  uniform float uGlowFade;
 
   varying vec2 vUv;
   varying float vWorldZ;
@@ -176,20 +211,26 @@ const HALO_FRAG = /* glsl */ `
   varying float vProjWidthRatio;
 
   void main() {
-    if (uSide < 0.0 && vWorldZ > uZSoftWidth) discard;
-    if (uSide > 0.0 && vWorldZ < -uZSoftWidth) discard;
+    if (uSide < -0.5 && vWorldZ > uZSoftWidth) discard;
+    if (uSide > 0.5 && vWorldZ < -uZSoftWidth) discard;
     if (vArc > uHeadS) discard;
 
-    float seamFront = smoothstep(-uZSoftWidth, uZSoftWidth, vWorldZ);
-    float seamFactor = uSide > 0.0 ? seamFront : (1.0 - seamFront);
+    float seamFactor = 1.0;
+    if (abs(uSide) > 0.5) {
+      float seamFront = smoothstep(-uZSoftWidth, uZSoftWidth, vWorldZ);
+      seamFactor = uSide > 0.0 ? seamFront : (1.0 - seamFront);
+    }
 
-    float d = (vUv.y - 0.5) * 2.0;
-    float gauss = exp(-d * d * 3.5);
+    // Map vUv.y in [0,1] (expanded to uHaloWidthMult) -> distance outside ribbon edge in band widths
+    float halfNorm = 0.5 / max(1.0, uHaloWidthMult);
+    float distFromCenter = abs(vUv.y - 0.5);
+    float distOutside = max(0.0, distFromCenter - halfNorm) * uHaloWidthMult;
+    float falloff = exp(-pow(distOutside / max(0.05, uHaloFalloffWidth), 2.0));
     float tipFade = smoothstep(0.0, 12.0, uHeadS - vArc);
     float glowNorm = smoothstep(0.25, 0.7, vProjWidthRatio);
 
-    float intensity = gauss * uHaloOpacity * uHaloBoost * seamFactor * tipFade * glowNorm;
-    vec3 haloRgb = min(vec3(1.0, 0.78, 0.36) * intensity, vec3(1.15));
+    float intensity = falloff * uHaloOpacity * uHaloBoost * seamFactor * tipFade * glowNorm * uGlowFade;
+    vec3 haloRgb = vec3(1.0, 0.549, 0.0) * intensity; // (255, 140, 0)
     gl_FragColor = vec4(haloRgb, 0.0);
   }
 `;
@@ -219,14 +260,14 @@ const PARTICLE_FRAG = /* glsl */ `
 
   void main() {
     if (vAlpha <= 0.005) discard;
-    if (uSide < 0.0 && vWorldZ > uZSoftWidth) discard;
-    if (uSide > 0.0 && vWorldZ < -uZSoftWidth) discard;
+    if (uSide < -0.5 && vWorldZ > uZSoftWidth) discard;
+    if (uSide > 0.5 && vWorldZ < -uZSoftWidth) discard;
 
     vec2 c = gl_PointCoord - 0.5;
     float r2 = dot(c, c) * 4.0;
     if (r2 > 1.0) discard;
     float glow = exp(-r2 * 3.0) * vAlpha;
-    vec3 rgb = vec3(1.0, 0.92, 0.65) * glow;
+    vec3 rgb = vec3(1.0, 0.90, 0.58) * glow;
     gl_FragColor = vec4(rgb, 0.0);
   }
 `;
@@ -243,14 +284,14 @@ function createOverlayCanvas() {
   return canvas;
 }
 
-function createRibbonMaterial(cfg, sideSign, threeSide) {
+function createRibbonMaterial(cfg, sideSign) {
   return new THREE.ShaderMaterial({
     vertexShader: RIBBON_VERT,
     fragmentShader: RIBBON_FRAG,
     transparent: true,
     depthWrite: false,
     premultipliedAlpha: true,
-    side: threeSide,
+    side: THREE.DoubleSide,
     uniforms: {
       uMap: { value: null },
       uHasMap: { value: 0 },
@@ -260,19 +301,20 @@ function createRibbonMaterial(cfg, sideSign, threeSide) {
       uHeadS: { value: 0 },
       uTotalArc: { value: 1 },
       uTipGlowFrac: { value: cfg.tipGlowFrac },
+      uHeadFlash: { value: 0 },
       uGlint: { value: 0 },
       uGlintWidthFrac: { value: cfg.glintWidthFrac },
       uGlintBoost: { value: cfg.glintBoost },
-      uBaseAlphaMin: { value: cfg.baseAlphaMin },
-      uBaseAlphaMax: { value: cfg.baseAlphaMax },
-      uEdgeWidth: { value: cfg.edgeWidth },
+      uRimAlpha: { value: cfg.rimAlpha },
+      uCenterAlpha: { value: cfg.centerAlpha },
+      uSpecularV: { value: cfg.specularV },
+      uSpecularInt: { value: cfg.specularIntensity },
+      uBackDim: { value: cfg.backDim },
       uEmissiveBoost: { value: cfg.emissiveBoost },
-      uFarAlphaScale: { value: cfg.farAlphaScale },
-      uFarDimScale: { value: cfg.farDimScale },
-      uReturnDim: { value: cfg.returnDim },
       uEdgeGlowOn: { value: 1.0 },
       uTipGlowOn: { value: 1.0 },
-      uDebugTint: { value: new THREE.Color(sideSign < 0 ? 0x3b82f6 : 0xef4444) },
+      uGlowFade: { value: 1.0 },
+      uDebugTint: { value: new THREE.Color(sideSign > 0.5 ? 0xef4444 : 0x3b82f6) },
       uDebugMix: { value: 0 },
       uLaneDebug: { value: 0 },
     },
@@ -298,12 +340,14 @@ function createHaloMaterial(cfg, sideSign) {
       uHaloWidthMult: { value: cfg.haloWidthMult },
       uHaloOpacity: { value: cfg.haloOpacity },
       uHaloBoost: { value: 1.0 },
+      uHaloFalloffWidth: { value: cfg.haloFalloffWidth },
+      uGlowFade: { value: 1.0 },
     },
   });
 }
 
 /**
- * Creates the 3D Sanskrit ribbon split across backCanvas (< stage) and frontCanvas (> stage).
+ * Creates the 3D Sanskrit ribbon (single back canvas by default when useFrontCanvas=false).
  */
 export function createRibbon({ stage, config = {} }) {
   const noop = {
@@ -325,14 +369,19 @@ export function createRibbon({ stage, config = {} }) {
   const cfg = { ...RIBBON_CONFIG, ...config };
   const userOverrides = { ...config };
   const parent = stage.parentElement;
+  const useFront = Boolean(cfg.useFrontCanvas);
 
   const backCanvas = createOverlayCanvas();
-  const frontCanvas = createOverlayCanvas();
   parent.insertBefore(backCanvas, stage);
-  parent.insertBefore(frontCanvas, stage.nextSibling);
+
+  let frontCanvas = null;
+  if (useFront) {
+    frontCanvas = createOverlayCanvas();
+    parent.insertBefore(frontCanvas, stage.nextSibling);
+  }
 
   let backRenderer;
-  let frontRenderer;
+  let frontRenderer = null;
   try {
     const opts = {
       alpha: true,
@@ -341,34 +390,32 @@ export function createRibbon({ stage, config = {} }) {
       powerPreference: "high-performance",
     };
     backRenderer = new THREE.WebGLRenderer({ canvas: backCanvas, ...opts });
-    frontRenderer = new THREE.WebGLRenderer({ canvas: frontCanvas, ...opts });
     backRenderer.setClearColor(0x000000, 0);
-    frontRenderer.setClearColor(0x000000, 0);
+    if (useFront && frontCanvas) {
+      frontRenderer = new THREE.WebGLRenderer({ canvas: frontCanvas, ...opts });
+      frontRenderer.setClearColor(0x000000, 0);
+    }
   } catch (err) {
     console.warn("WebGL unavailable for 3D ribbon, falling back to no-op:", err);
     backCanvas.remove();
-    frontCanvas.remove();
+    if (frontCanvas) frontCanvas.remove();
     return noop;
   }
 
   const backScene = new THREE.Scene();
-  const frontScene = new THREE.Scene();
+  const frontScene = useFront ? new THREE.Scene() : null;
   const camera = new THREE.PerspectiveCamera(cfg.fovDeg, 1, 10, 6000);
 
   const ribbonGeom = new RibbonGeometry(cfg);
 
-  const backMatBack = createRibbonMaterial(cfg, -1, THREE.BackSide);
-  const backMatFront = createRibbonMaterial(cfg, -1, THREE.FrontSide);
-  const frontMatBack = createRibbonMaterial(cfg, 1, THREE.BackSide);
-  const frontMatFront = createRibbonMaterial(cfg, 1, THREE.FrontSide);
-  const ribbonMaterials = [backMatBack, backMatFront, frontMatBack, frontMatFront];
-
-  const backHaloMat = createHaloMaterial(cfg, -1);
-  const frontHaloMat = createHaloMaterial(cfg, 1);
-  const haloMaterials = [backHaloMat, frontHaloMat];
+  const backSideFlag = useFront ? -1.0 : 0.0;
+  const backMat = createRibbonMaterial(cfg, backSideFlag);
+  const backHaloMat = createHaloMaterial(cfg, backSideFlag);
+  const ribbonMaterials = [backMat];
+  const haloMaterials = [backHaloMat];
 
   const backGroup = new THREE.Group();
-  const frontGroup = new THREE.Group();
+  const frontGroup = useFront ? new THREE.Group() : null;
 
   function makeMesh(mat, order) {
     const mesh = new THREE.Mesh(ribbonGeom.geometry, mat);
@@ -378,23 +425,38 @@ export function createRibbon({ stage, config = {} }) {
   }
 
   const backHaloMesh = makeMesh(backHaloMat, -1);
-  const frontHaloMesh = makeMesh(frontHaloMat, -1);
   backGroup.add(backHaloMesh);
-  backGroup.add(makeMesh(backMatBack, 0));
-  backGroup.add(makeMesh(backMatFront, 1));
+  backGroup.add(makeMesh(backMat, 0));
 
-  frontGroup.add(frontHaloMesh);
-  frontGroup.add(makeMesh(frontMatBack, 0));
-  frontGroup.add(makeMesh(frontMatFront, 1));
+  let frontHaloMesh = null;
+  if (useFront && frontScene && frontGroup) {
+    const frontMat = createRibbonMaterial(cfg, 1.0);
+    const frontHaloMat = createHaloMaterial(cfg, 1.0);
+    ribbonMaterials.push(frontMat);
+    haloMaterials.push(frontHaloMat);
+    frontHaloMesh = makeMesh(frontHaloMat, -1);
+    frontGroup.add(frontHaloMesh);
+    frontGroup.add(makeMesh(frontMat, 0));
+    frontScene.add(frontGroup);
+  }
 
-  // Preallocated particle system (tier "high" only)
+  // Ambient sparkle dust (at most 140 points near ribbon edges, tier "high" only)
   const maxP = cfg.maxParticles;
   const pPos = new Float32Array(maxP * 3);
-  const pVel = new Float32Array(maxP * 3);
-  const pLife = new Float32Array(maxP);
-  const pMaxLife = new Float32Array(maxP);
+  const pSampleIdx = new Uint16Array(maxP);
+  const pEdgeOffset = new Float32Array(maxP);
+  const pPhase = new Float32Array(maxP);
+  const pSpeed = new Float32Array(maxP);
   const pSize = new Float32Array(maxP);
   const pAlpha = new Float32Array(maxP);
+
+  for (let i = 0; i < maxP; i++) {
+    pSampleIdx[i] = Math.floor(Math.random() * Math.max(1, ribbonGeom.sampleCount));
+    pEdgeOffset[i] = (Math.random() > 0.5 ? 1 : -1) * (0.7 + Math.random() * 0.6);
+    pPhase[i] = Math.random() * Math.PI * 2;
+    pSpeed[i] = 0.8 + Math.random() * 1.4;
+    pSize[i] = 1.5 + Math.random() * 1.8;
+  }
 
   const pGeom = new THREE.BufferGeometry();
   const pPosAttr = new THREE.BufferAttribute(pPos, 3);
@@ -413,42 +475,47 @@ export function createRibbon({ stage, config = {} }) {
     transparent: true,
     depthWrite: false,
     premultipliedAlpha: true,
-    uniforms: { uSide: { value: -1 }, uZSoftWidth: { value: cfg.zSoftWidth }, uPixelRatio: { value: 1 } },
+    uniforms: { uSide: { value: backSideFlag }, uZSoftWidth: { value: cfg.zSoftWidth }, uPixelRatio: { value: 1 } },
   });
-  const frontParticleMat = new THREE.ShaderMaterial({
-    vertexShader: PARTICLE_VERT,
-    fragmentShader: PARTICLE_FRAG,
-    transparent: true,
-    depthWrite: false,
-    premultipliedAlpha: true,
-    uniforms: { uSide: { value: 1 }, uZSoftWidth: { value: cfg.zSoftWidth }, uPixelRatio: { value: 1 } },
-  });
-
   const backPoints = new THREE.Points(pGeom, backParticleMat);
   backPoints.frustumCulled = false;
   backPoints.renderOrder = 2;
-  const frontPoints = new THREE.Points(pGeom, frontParticleMat);
-  frontPoints.frustumCulled = false;
-  frontPoints.renderOrder = 2;
   backGroup.add(backPoints);
-  frontGroup.add(frontPoints);
+
+  let frontParticleMat = null;
+  let frontPoints = null;
+  if (useFront && frontGroup) {
+    frontParticleMat = new THREE.ShaderMaterial({
+      vertexShader: PARTICLE_VERT,
+      fragmentShader: PARTICLE_FRAG,
+      transparent: true,
+      depthWrite: false,
+      premultipliedAlpha: true,
+      uniforms: { uSide: { value: 1.0 }, uZSoftWidth: { value: cfg.zSoftWidth }, uPixelRatio: { value: 1 } },
+    });
+    frontPoints = new THREE.Points(pGeom, frontParticleMat);
+    frontPoints.frustumCulled = false;
+    frontPoints.renderOrder = 2;
+    frontGroup.add(frontPoints);
+  }
 
   backScene.add(backGroup);
-  frontScene.add(frontGroup);
 
-  // Choreography, marquee & adaptive quality state
   const animState = { head: 0, settle: 0, glint: 0 };
   let idleEnabled = false;
   let idleTime = 0;
+  let totalTime = 0;
   let scrollPhase = 0;
   let needsRender = true;
   let disposed = false;
   let tickerAttached = false;
   let textureResult = null;
+  let orientTestTexture = null;
   let currentLayout = null;
   let baseCamDist = 1500;
   let currentDpr = 1;
   let qualityTier = "high";
+  let exitGlowFade = 1.0;
   let lastTickTime = performance.now();
   let lastLowRenderTime = 0;
   let lastFrameMs = 0;
@@ -459,8 +526,6 @@ export function createRibbon({ stage, config = {} }) {
   const headSamples = new Float32Array(30);
   let headSampleCount = 0;
   let tierLocked = false;
-  let prevHeadS = 0;
-  let particleCursor = 0;
 
   const gsap = window.gsap;
 
@@ -468,11 +533,11 @@ export function createRibbon({ stage, config = {} }) {
     qualityTier = tier;
     const haloOn = cfg.glowEnabled && tier !== "low";
     backHaloMesh.visible = haloOn;
-    frontHaloMesh.visible = haloOn;
+    if (frontHaloMesh) frontHaloMesh.visible = haloOn;
 
     const particlesOn = tier === "high";
     backPoints.visible = particlesOn;
-    frontPoints.visible = particlesOn;
+    if (frontPoints) frontPoints.visible = particlesOn;
 
     if (tier === "low" && idleEnabled) {
       idleEnabled = false;
@@ -482,56 +547,58 @@ export function createRibbon({ stage, config = {} }) {
       const cap = tier === "low" ? cfg.lowDpr : tier === "mid" ? cfg.midDpr : cfg.maxDpr;
       currentDpr = Math.min(window.devicePixelRatio || 1, cap);
       backRenderer.setPixelRatio(currentDpr);
-      frontRenderer.setPixelRatio(currentDpr);
       backRenderer.setSize(currentLayout.viewportW, currentLayout.viewportH, false);
-      frontRenderer.setSize(currentLayout.viewportW, currentLayout.viewportH, false);
       backParticleMat.uniforms.uPixelRatio.value = currentDpr;
-      frontParticleMat.uniforms.uPixelRatio.value = currentDpr;
+      if (frontRenderer && frontParticleMat) {
+        frontRenderer.setPixelRatio(currentDpr);
+        frontRenderer.setSize(currentLayout.viewportW, currentLayout.viewportH, false);
+        frontParticleMat.uniforms.uPixelRatio.value = currentDpr;
+      }
     }
   }
 
-  function updateParticles(dt, frameInfo) {
-    if (qualityTier !== "high") return;
-
-    const speed = Math.abs(frameInfo.headS - prevHeadS);
-    prevHeadS = frameInfo.headS;
-    const spawning = animState.head > 0.02 && animState.head < 0.99 && speed > 0.5;
-    const spawnCount = spawning ? Math.min(4, Math.ceil(speed * 0.08)) : 0;
-
-    for (let s = 0; s < spawnCount; s++) {
-      const idx = particleCursor;
-      particleCursor = (particleCursor + 1) % maxP;
-      const i3 = idx * 3;
-      const spread = Math.max(4, frameInfo.headHalfW * 0.6);
-      pPos[i3] = frameInfo.headX + (Math.random() - 0.5) * spread;
-      pPos[i3 + 1] = frameInfo.headY + (Math.random() - 0.5) * spread;
-      pPos[i3 + 2] = frameInfo.headZ + (Math.random() - 0.5) * spread;
-
-      pVel[i3] = (Math.random() - 0.5) * 45;
-      pVel[i3 + 1] = 15 + Math.random() * 35;
-      pVel[i3 + 2] = (Math.random() - 0.5) * 45;
-
-      pMaxLife[idx] = 0.45 + Math.random() * 0.55;
-      pLife[idx] = pMaxLife[idx];
-      pSize[idx] = 1.5 + Math.random() * 1.5;
-    }
+  function updateAmbientDust(frameInfo) {
+    if (qualityTier !== "high" || animState.head <= 0.01) return;
+    const nSamples = ribbonGeom.sampleCount;
+    const basePos = ribbonGeom.basePos;
+    const baseB = ribbonGeom.baseB;
+    const baseN = ribbonGeom.baseN;
+    const arcLen = ribbonGeom.arcLen;
+    const effHalfW = ribbonGeom.effHalfW;
+    const settleScale = lerp(cfg.settleScale ?? 1.06, 1.0, clamp(animState.settle, 0, 1));
+    const headCount = animState.head < 0.99 ? Math.floor(maxP * 0.35) : 0;
 
     for (let i = 0; i < maxP; i++) {
-      if (pLife[i] > 0) {
-        pLife[i] -= dt;
-        const i3 = i * 3;
-        pPos[i3] += pVel[i3] * dt;
-        pPos[i3 + 1] += pVel[i3 + 1] * dt;
-        pPos[i3 + 2] += pVel[i3 + 2] * dt;
-        const t = Math.max(0, pLife[i] / pMaxLife[i]);
-        pAlpha[i] = t * 0.85;
-      } else {
-        pAlpha[i] = 0;
+      if (i < headCount) {
+        // Head spark trail
+        const trailFrac = (i / Math.max(1, headCount));
+        const age = (totalTime * 1.6 + pPhase[i]) % 1.0;
+        const spread = Math.max(4, frameInfo.headHalfW * 0.7);
+        pPos[i * 3] = frameInfo.headX + (Math.random() - 0.5) * spread * age;
+        pPos[i * 3 + 1] = frameInfo.headY + (Math.random() - 0.5) * spread * age + age * 14;
+        pPos[i * 3 + 2] = frameInfo.headZ;
+        pAlpha[i] = (1 - age) * 0.85 * exitGlowFade * (1 - trailFrac * 0.3);
+        continue;
       }
+
+      const idx = pSampleIdx[i] % nSamples;
+      const s = arcLen[idx];
+      if (s > frameInfo.headS) {
+        pAlpha[i] = 0;
+        continue;
+      }
+      const i3 = idx * 3;
+      const hw = effHalfW[idx] * pEdgeOffset[i];
+      const drift = Math.sin(totalTime * 0.55 + pPhase[i]) * 8;
+      pPos[i * 3] = basePos[i3] * settleScale + baseB[i3] * hw + baseN[i3] * drift;
+      pPos[i * 3 + 1] = basePos[i3 + 1] * settleScale + baseB[i3 + 1] * hw + baseN[i3 + 1] * drift;
+      pPos[i * 3 + 2] = basePos[i3 + 2] + baseB[i3 + 2] * hw + baseN[i3 + 2] * drift;
+
+      const tw = 0.5 + 0.5 * Math.sin(totalTime * pSpeed[i] + pPhase[i]);
+      pAlpha[i] = tw * 0.72 * exitGlowFade;
     }
 
     pPosAttr.needsUpdate = true;
-    pSizeAttr.needsUpdate = true;
     pAlphaAttr.needsUpdate = true;
   }
 
@@ -547,7 +614,6 @@ export function createRibbon({ stage, config = {} }) {
       idleEnabled: idleEnabled && qualityTier !== "low",
     });
 
-    // Camera dolly & yaw from settle channel
     const dollyDist = baseCamDist * lerp(cfg.settleDollyMult, 1.0, settle);
     const yawRad = lerp(cfg.settleYawDeg, 0.0, settle) * DEG2RAD;
     camera.position.set(Math.sin(yawRad) * dollyDist, 0, Math.cos(yawRad) * dollyDist);
@@ -558,7 +624,7 @@ export function createRibbon({ stage, config = {} }) {
       const tf = sc === 1 ? "" : `scale(${sc.toFixed(4)})`;
       stage.style.transform = tf;
       backCanvas.style.transform = tf;
-      frontCanvas.style.transform = tf;
+      if (frontCanvas) frontCanvas.style.transform = tf;
     }
 
     let glintVal = animState.glint;
@@ -568,29 +634,34 @@ export function createRibbon({ stage, config = {} }) {
     }
 
     const haloBoost = 1.0 + 0.85 * Math.sin(Math.PI * settle);
+    const headFlash = animState.head > 0.001 && animState.head < 0.25 ? Math.exp(-animState.head * 14.0) : 0.0;
 
     for (let i = 0; i < ribbonMaterials.length; i++) {
       const u = ribbonMaterials[i].uniforms;
       u.uHeadS.value = frameInfo.headS;
       u.uTotalArc.value = frameInfo.totalArc;
+      u.uHeadFlash.value = headFlash;
       u.uScroll.value = scrollPhase;
       u.uGlint.value = glintVal;
+      u.uGlowFade.value = exitGlowFade;
     }
 
     for (let i = 0; i < haloMaterials.length; i++) {
       const u = haloMaterials[i].uniforms;
       u.uHeadS.value = frameInfo.headS;
       u.uHaloBoost.value = haloBoost;
+      u.uGlowFade.value = exitGlowFade;
     }
 
-    updateParticles(dt, frameInfo);
+    updateAmbientDust(frameInfo);
 
     backRenderer.render(backScene, camera);
-    frontRenderer.render(frontScene, camera);
+    if (frontRenderer && frontScene) {
+      frontRenderer.render(frontScene, camera);
+    }
     needsRender = false;
 
-    const frameDuration = performance.now() - t0;
-    lastFrameMs = frameDuration;
+    lastFrameMs = performance.now() - t0;
 
     if (!tierLocked && animState.head > 0.01 && animState.head < 1.0) {
       headSamples[headSampleCount++] = dt * 1000;
@@ -598,13 +669,9 @@ export function createRibbon({ stage, config = {} }) {
         tierLocked = true;
         const sorted = Array.from(headSamples).sort((a, b) => a - b);
         const median = sorted[15];
-        if (median > 30) {
-          applyQualityTier("low");
-        } else if (median > 22) {
-          applyQualityTier("mid");
-        } else {
-          applyQualityTier("high");
-        }
+        if (median > 30) applyQualityTier("low");
+        else if (median > 22) applyQualityTier("mid");
+        else applyQualityTier("high");
       }
     }
 
@@ -626,6 +693,7 @@ export function createRibbon({ stage, config = {} }) {
     const now = performance.now();
     const dt = Math.min(0.05, (now - lastTickTime) * 0.001);
     lastTickTime = now;
+    totalTime += dt;
 
     const marqueeActive = isMarqueeActive();
     const continuous = marqueeActive || (idleEnabled && qualityTier !== "low");
@@ -633,25 +701,23 @@ export function createRibbon({ stage, config = {} }) {
     if (continuous) {
       if (qualityTier === "low") {
         const minStep = 1000 / cfg.lowTierFps;
-        if (now - lastLowRenderTime < minStep && !needsRender) {
-          return;
-        }
+        if (now - lastLowRenderTime < minStep && !needsRender) return;
         const effDt = Math.min(0.05, (now - (lastLowRenderTime || now)) * 0.001);
         lastLowRenderTime = now;
+        const baseSpd = cfg.marqueeIdleSpeed ?? cfg.marqueeSpeed;
         if (marqueeActive) {
-          const spd = cfg.marqueeSpeed * lerp(cfg.marqueeEntranceBoost, 1.0, clamp(animState.settle, 0, 1));
+          const spd = baseSpd * lerp(cfg.marqueeEntranceBoost, 1.0, clamp(animState.settle, 0, 1));
           scrollPhase = (scrollPhase + (spd * effDt) / cfg.tileWorldLength) % 1;
         }
         needsRender = true;
         renderFrame(effDt);
       } else {
+        const baseSpd = cfg.marqueeIdleSpeed ?? cfg.marqueeSpeed;
         if (marqueeActive) {
-          const spd = cfg.marqueeSpeed * lerp(cfg.marqueeEntranceBoost, 1.0, clamp(animState.settle, 0, 1));
+          const spd = baseSpd * lerp(cfg.marqueeEntranceBoost, 1.0, clamp(animState.settle, 0, 1));
           scrollPhase = (scrollPhase + (spd * dt) / cfg.tileWorldLength) % 1;
         }
-        if (idleEnabled) {
-          idleTime += dt;
-        }
+        if (idleEnabled) idleTime += dt;
         needsRender = true;
         renderFrame(dt);
       }
@@ -715,11 +781,14 @@ export function createRibbon({ stage, config = {} }) {
     currentDpr = Math.min(window.devicePixelRatio || 1, cap);
 
     backRenderer.setPixelRatio(currentDpr);
-    frontRenderer.setPixelRatio(currentDpr);
     backRenderer.setSize(width, height, false);
-    frontRenderer.setSize(width, height, false);
     backParticleMat.uniforms.uPixelRatio.value = currentDpr;
-    frontParticleMat.uniforms.uPixelRatio.value = currentDpr;
+
+    if (frontRenderer && frontParticleMat) {
+      frontRenderer.setPixelRatio(currentDpr);
+      frontRenderer.setSize(width, height, false);
+      frontParticleMat.uniforms.uPixelRatio.value = currentDpr;
+    }
 
     const halfFovRad = THREE.MathUtils.degToRad(cfg.fovDeg * 0.5);
     baseCamDist = (height * 0.5) / Math.tan(halfFovRad);
@@ -732,9 +801,11 @@ export function createRibbon({ stage, config = {} }) {
     const dy = stageRect.top + stageRect.height * 0.5 - (parentRect.top + height * 0.5);
 
     backGroup.scale.setScalar(layout.s);
-    frontGroup.scale.setScalar(layout.s);
     backGroup.position.set(dx, -dy, 0);
-    frontGroup.position.set(dx, -dy, 0);
+    if (frontGroup) {
+      frontGroup.scale.setScalar(layout.s);
+      frontGroup.position.set(dx, -dy, 0);
+    }
 
     requestRender();
   }
@@ -767,9 +838,11 @@ export function createRibbon({ stage, config = {} }) {
     requestRender();
   }
   backCanvas.addEventListener("webglcontextlost", handleContextLost);
-  frontCanvas.addEventListener("webglcontextlost", handleContextLost);
   backCanvas.addEventListener("webglcontextrestored", handleContextRestored);
-  frontCanvas.addEventListener("webglcontextrestored", handleContextRestored);
+  if (frontCanvas) {
+    frontCanvas.addEventListener("webglcontextlost", handleContextLost);
+    frontCanvas.addEventListener("webglcontextrestored", handleContextRestored);
+  }
 
   const maxAniso = backRenderer.capabilities.getMaxAnisotropy();
   const textureReady = createRibbonTexture(cfg, maxAniso).then((res) => {
@@ -785,11 +858,6 @@ export function createRibbon({ stage, config = {} }) {
     requestRender();
     return res;
   });
-
-  applyQualityTier("high");
-  resize();
-
-  let orientTestTexture = null;
 
   function buildOrientationTestTexture(maxAnisoVal) {
     const c = document.createElement("canvas");
@@ -818,13 +886,13 @@ export function createRibbon({ stage, config = {} }) {
     return tex;
   }
 
+  applyQualityTier("high");
+  resize();
+
   return {
     backCanvas,
     frontCanvas,
 
-    /**
-     * Updates choreography channel values in [0, 1] (`unfurl` accepted as no-op).
-     */
     setState(next = {}) {
       if (next.head !== undefined) animState.head = clamp(next.head, 0, 1);
       if (next.settle !== undefined) animState.settle = clamp(next.settle, 0, 1);
@@ -832,9 +900,6 @@ export function createRibbon({ stage, config = {} }) {
       requestRender();
     },
 
-    /**
-     * Compatibility wrapper: p=0 resets all channels, p=1 sets all to final.
-     */
     setProgress(p) {
       const v = clamp(Number(p) || 0, 0, 1);
       if (v <= 0) {
@@ -862,18 +927,23 @@ export function createRibbon({ stage, config = {} }) {
       }
     },
 
+    setExitGlow(g) {
+      exitGlowFade = clamp(g, 0, 1);
+      requestRender();
+    },
+
     getLayout() {
       return {
         ...currentLayout,
         pathLengthU: ribbonGeom.pathLengthU,
-        minCurvatureRadiusU: ribbonGeom.minCurvatureRadiusU,
-        minBendRadiusW: ribbonGeom.minBendRadiusW,
+        minROrdU: ribbonGeom.minROrdU,
+        minRTwistU: ribbonGeom.minRTwistU,
         minProjWidthRatio: ribbonGeom.minProjWidthRatio,
         maxDeviationU: ribbonGeom.maxDeviationU,
-        tipPointsU: ribbonGeom.tipPointsU,
-        topPointsU: ribbonGeom.topPointsU,
+        twistTurnPointsU: ribbonGeom.twistTurnPointsU,
+        runRangesU: ribbonGeom.runRangesU,
         centerlineU: ribbonGeom.centerlineU,
-        textMaskArr: ribbonGeom.textMaskArr,
+        samplePosU: ribbonGeom.samplePosU,
         tier: qualityTier,
         dpr: currentDpr,
         fps: currentFps,
@@ -892,37 +962,36 @@ export function createRibbon({ stage, config = {} }) {
       document.removeEventListener("visibilitychange", onVisibilityChange);
 
       backCanvas.removeEventListener("webglcontextlost", handleContextLost);
-      frontCanvas.removeEventListener("webglcontextlost", handleContextLost);
       backCanvas.removeEventListener("webglcontextrestored", handleContextRestored);
-      frontCanvas.removeEventListener("webglcontextrestored", handleContextRestored);
+      if (frontCanvas) {
+        frontCanvas.removeEventListener("webglcontextlost", handleContextLost);
+        frontCanvas.removeEventListener("webglcontextrestored", handleContextRestored);
+      }
 
       ribbonGeom.dispose();
       pGeom.dispose();
       for (let i = 0; i < ribbonMaterials.length; i++) ribbonMaterials[i].dispose();
       for (let i = 0; i < haloMaterials.length; i++) haloMaterials[i].dispose();
       backParticleMat.dispose();
-      frontParticleMat.dispose();
+      if (frontParticleMat) frontParticleMat.dispose();
 
-      if (textureResult && textureResult.texture) {
-        textureResult.texture.dispose();
-      }
-      if (orientTestTexture) {
-        orientTestTexture.dispose();
-      }
+      if (textureResult && textureResult.texture) textureResult.texture.dispose();
+      if (orientTestTexture) orientTestTexture.dispose();
 
       backRenderer.dispose();
-      frontRenderer.dispose();
       backRenderer.forceContextLoss();
-      frontRenderer.forceContextLoss();
-
       backCanvas.remove();
-      frontCanvas.remove();
+
+      if (frontRenderer) {
+        frontRenderer.dispose();
+        frontRenderer.forceContextLoss();
+      }
+      if (frontCanvas) frontCanvas.remove();
       if (cfg.ribbonSettleScale) {
         stage.style.transform = "";
       }
     },
 
-    // Lab helpers
     _textureReady: textureReady,
     _updateParams(partial) {
       Object.assign(cfg, partial);
