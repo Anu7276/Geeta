@@ -315,7 +315,6 @@ export default function ChatInterface() {
         voice.stop();
       } else {
         voice.clearUnavailable();
-        setVoiceNoticeDismissed(false);
       }
       try {
         localStorage.setItem(STORAGE_KEYS.speakReplies, String(next));
@@ -329,7 +328,6 @@ export default function ChatInterface() {
   const handleTestVoice = useCallback(async () => {
     voice.unlock();
     voice.clearUnavailable();
-    setVoiceNoticeDismissed(false);
     await voice.speak("Take a calm breath, my friend.", "en");
     await voice.speak("शांत होकर एक गहरी साँस लो, मेरे दोस्त।", "hi");
   }, [voice]);

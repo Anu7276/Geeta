@@ -9,29 +9,35 @@ export async function GET(): Promise<Response> {
     return Response.json({ error: "Not found" }, { status: 404 });
   }
 
-  const results: Record<string, unknown> = {
-    model: GEMINI_TTS_MODEL,
-    voice: GEMINI_TTS_VOICE,
-  };
-
-  for (const [key, sample] of [
-    ["en", { text: "Take a calm breath, my friend, and focus on this next hour.", language: "en" as const }],
-    ["hi", { text: "शांत होकर एक गहरी साँस लो, मेरे दोस्त, और अभी के काम पर ध्यान दो।", language: "hi" as const }],
-  ] as const) {
-    try {
-      const wav = await synthesizeKrishnaSpeech(sample.text, sample.language);
-      results[key] = {
-        status: "ok",
-        bytes: wav.length,
-        hasRiffHeader: wav.subarray(0, 4).toString("ascii") === "RIFF",
-      };
-    } catch (err) {
-      results[key] = {
-        status: "error",
-        error: err instanceof Error ? err.message : String(err),
-      };
-    }
+  try {
+    const wav = await synthesizeKrishnaSpeech("Hello my friend", "en");
+    return Response.json({
+      model: GEMINI_TTS_MODEL,
+      voice: GEMINI_TTS_VOICE,
+      apiKeyExists: Boolean(process.env.GEMINI_API_KEY?.trim()),
+      status: "ok",
+      httpStatus: 200,
+      error: null,
+      audioByteLength: wav.length,
+      hasRiffHeader: wav.subarray(0, 4).toString("ascii") === "RIFF",
+    });
+  } catch (err) {
+    const httpStatus =
+      typeof (err as { status?: unknown })?.status === "number"
+        ? (err as { status: number }).status
+        : null;
+    const raw = err instanceof Error ? err.message : String(err);
+    const key = process.env.GEMINI_API_KEY?.trim() ?? "";
+    const redacted = key.length > 4 ? raw.split(key).join("[REDACTED]") : raw;
+    return Response.json({
+      model: GEMINI_TTS_MODEL,
+      voice: GEMINI_TTS_VOICE,
+      apiKeyExists: Boolean(key),
+      status: "error",
+      httpStatus,
+      error: redacted.slice(0, 300),
+      audioByteLength: 0,
+      hasRiffHeader: false,
+    });
   }
-
-  return Response.json(results);
 }

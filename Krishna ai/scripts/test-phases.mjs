@@ -85,6 +85,25 @@ const CASES = [
       },
     ],
   },
+  {
+    name: "9. English text with Hindi selector (full reply)",
+    language: "hi",
+    fullReply: true,
+    messages: [
+      { role: "user", content: "My friend lied to me and I feel angry." },
+    ],
+  },
+  {
+    name: "10. Hindi text with English selector (full reply)",
+    language: "en",
+    fullReply: true,
+    messages: [
+      {
+        role: "user",
+        content: "मेरा मन पढ़ाई में नहीं लग रहा और परीक्षा पास आ रही है।",
+      },
+    ],
+  },
 ];
 
 async function run() {
@@ -106,7 +125,7 @@ async function run() {
       const text = await res.text();
       console.log(`\n=== ${testCase.name} ===`);
       console.log(`Status: ${res.status} | Phase: ${phase}`);
-      if (testCase.name.includes("Crisis")) {
+      if (testCase.name.includes("Crisis") || testCase.fullReply) {
         console.log(`Full reply:\n${text}`);
       } else {
         console.log(`Reply (first 200 chars): ${text.slice(0, 200).replace(/\n/g, " \\n ")}`);

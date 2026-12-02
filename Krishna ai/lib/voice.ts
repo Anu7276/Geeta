@@ -36,20 +36,25 @@ export function prepareTextForSpeech(raw: string): string[] {
     .filter((s) => s.length > 1);
 
   if (parts.length === 0) return [cleaned.slice(0, 750)];
+  if (cleaned.length <= 450) return [cleaned];
 
-  // Merge tiny fragments and ensure each chunk is <= 750 chars
-  const chunks: string[] = [];
-  for (const part of parts) {
-    if (part.length > 750) {
-      chunks.push(part.slice(0, 750));
-      continue;
-    }
-    const prev = chunks[chunks.length - 1];
-    if (prev && prev.length < 30 && prev.length + part.length + 1 <= 300) {
-      chunks[chunks.length - 1] = `${prev} ${part}`;
+  // Keep sentence 1 short for fast first-audio playback, and group the rest
+  // into <= 750 char chunks so we don't burn free-tier TTS RPM on tiny sentences.
+  const chunks: string[] = [parts[0].slice(0, 750)];
+  let current = "";
+  for (let i = 1; i < parts.length; i += 1) {
+    const part = parts[i].slice(0, 750);
+    if (!current) {
+      current = part;
+    } else if (current.length + 1 + part.length <= 750) {
+      current = `${current} ${part}`;
     } else {
-      chunks.push(part);
+      chunks.push(current);
+      current = part;
     }
+  }
+  if (current) {
+    chunks.push(current);
   }
   return chunks;
 }
@@ -160,33 +165,37 @@ export function useVoice(): VoiceProvider {
       sentence: string,
       language: VoiceLanguage,
       signal: AbortSignal
-    ): Promise<ArrayBuffer> => {
+    ): Promise<ArrayBuffer | null> => {
       const cacheKey = `${language}:${sentence}`;
       const cached = cacheRef.current.get(cacheKey);
       if (cached) {
         return cached.slice(0);
       }
 
-      const res = await fetch("/api/tts", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ text: sentence, language }),
-        signal,
-      });
+      try {
+        const res = await fetch("/api/tts", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ text: sentence, language }),
+          signal,
+        });
 
-      if (!res.ok) {
-        throw new Error(`TTS HTTP ${res.status}`);
-      }
-
-      const buf = await res.arrayBuffer();
-      if (cacheRef.current.size >= MAX_CACHE_ENTRIES) {
-        const oldestKey = cacheRef.current.keys().next().value;
-        if (oldestKey !== undefined) {
-          cacheRef.current.delete(oldestKey);
+        if (!res.ok) {
+          return null;
         }
+
+        const buf = await res.arrayBuffer();
+        if (cacheRef.current.size >= MAX_CACHE_ENTRIES) {
+          const oldestKey = cacheRef.current.keys().next().value;
+          if (oldestKey !== undefined) {
+            cacheRef.current.delete(oldestKey);
+          }
+        }
+        cacheRef.current.set(cacheKey, buf.slice(0));
+        return buf;
+      } catch {
+        return null;
       }
-      cacheRef.current.set(cacheKey, buf.slice(0));
-      return buf;
     },
     []
   );
@@ -246,29 +255,31 @@ export function useVoice(): VoiceProvider {
       startMeter();
 
       try {
-        // Request sentence 1 immediately
-        let nextPromise: Promise<ArrayBuffer> | null = fetchSentenceAudio(
+        // Request chunk 1 immediately
+        let nextPromise: Promise<ArrayBuffer | null> | null = fetchSentenceAudio(
           sentences[0],
           language,
           controller.signal
         );
 
         for (let i = 0; i < sentences.length; i += 1) {
-          if (sessionIdRef.current !== sessionId) break;
+          if (sessionIdRef.current !== sessionId || !nextPromise) break;
 
           const currentRaw = await nextPromise;
-          if (!currentRaw || sessionIdRef.current !== sessionId) break;
+          if (sessionIdRef.current !== sessionId) break;
+          if (!currentRaw) {
+            setVoiceUnavailable(true);
+            break;
+          }
 
-          // Prefetch next sentence while current sentence plays
+          // Prefetch next chunk while current chunk plays
           nextPromise =
             i + 1 < sentences.length
               ? fetchSentenceAudio(
                   sentences[i + 1],
                   language,
                   controller.signal
-                ).catch((err) => {
-                  throw err;
-                })
+                )
               : null;
 
           const decoded = await ctx.decodeAudioData(currentRaw);
@@ -276,11 +287,8 @@ export function useVoice(): VoiceProvider {
 
           await playBuffer(decoded, sessionId);
         }
-      } catch (err) {
-        if (
-          !(err instanceof DOMException && err.name === "AbortError") &&
-          sessionIdRef.current === sessionId
-        ) {
+      } catch {
+        if (sessionIdRef.current === sessionId) {
           setVoiceUnavailable(true);
         }
       } finally {

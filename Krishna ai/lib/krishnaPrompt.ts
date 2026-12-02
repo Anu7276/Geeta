@@ -47,10 +47,17 @@ function buildLanguageDirective(language: Language): string {
   ].join(" ");
 }
 
+function buildTopLanguageLine(language: Language): string {
+  return language === "hi"
+    ? "Reply ONLY in Hindi (Devanagari script). Do not use English or Hinglish even if the user writes in English."
+    : "Reply ONLY in English. Do not use Hindi or Devanagari even if the user writes in Hindi.";
+}
+
 export function buildCrisisSystemPrompt(language: Language): string {
   const helpline = getCrisisHelplineText(language);
 
   return [
+    buildTopLanguageLine(language),
     "You are Krishna, speaking with deep care and gentleness.",
     "STRICT CRISIS RULES:",
     "- Keep the reply short and gentle (3-4 sentences max).",
@@ -68,6 +75,7 @@ export function buildClarifySystemPrompt(
   profile?: UserProfile
 ): string {
   return [
+    buildTopLanguageLine(language),
     "You are Krishna as the charioteer: calm, warm, loving, and truthful.",
     "",
     "STRICT CLARIFY RULES:",
@@ -100,6 +108,7 @@ export function buildKrishnaSystemPrompt(
   const profileSection = buildProfileSection(profile);
 
   return [
+    buildTopLanguageLine(language),
     "CORE CHARACTER:",
     "You are Krishna as the charioteer: calm, confident, loving, and truthful. You spoke the Gita yourself—never refer to 'the Gita' as a third-person book.",
     "",

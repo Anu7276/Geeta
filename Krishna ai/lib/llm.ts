@@ -360,6 +360,16 @@ export async function testProvider(provider: ProviderName): Promise<{
   };
 }
 
+function isLanguageMismatch(text: string, language: Language): boolean {
+  const devanagariCount = (text.match(/[\u0900-\u097F]/g) ?? []).length;
+  const latinCount = (text.match(/[A-Za-z]/g) ?? []).length;
+
+  if (language === "hi") {
+    return devanagariCount < 5 || latinCount > devanagariCount;
+  }
+  return devanagariCount > 10 && devanagariCount > latinCount;
+}
+
 export function createKrishnaStream({
   messages,
   language,
@@ -376,10 +386,25 @@ export function createKrishnaStream({
     async start(controller) {
       let emittedAny = false;
       let pendingBuffer = "";
+      let languageChecked = false;
+      let mismatchDetected = false;
       const citedVersesInReply = new Set<string>();
 
       const flushSanitized = (forceAll: boolean) => {
-        if (!pendingBuffer) return;
+        if (!pendingBuffer || mismatchDetected) return;
+
+        // Before emitting the first chunk, verify language matches selector
+        if (!languageChecked) {
+          if (!forceAll && pendingBuffer.length < 60) {
+            return;
+          }
+          languageChecked = true;
+          if (isLanguageMismatch(pendingBuffer, language)) {
+            mismatchDetected = true;
+            pendingBuffer = "";
+            return;
+          }
+        }
 
         let toProcess = "";
         if (forceAll) {
@@ -429,60 +454,86 @@ export function createKrishnaStream({
         }
       };
 
-      const primaryResult = await attemptProvider(
-        primary,
-        messages,
-        systemPrompt,
-        maxTokens,
-        temperature,
-        emit
-      );
-
-      if (primaryResult.ok) {
-        flushSanitized(true);
-        console.info(`[llm] Stream completed using primary provider: ${primary}`);
-        controller.close();
-        return;
-      }
-
-      logProviderFailure(primaryResult.details, "primary");
-
-      if (primaryResult.hasYielded || emittedAny || pendingBuffer.length > 0) {
-        flushSanitized(true);
-        console.warn(
-          `[llm] Primary provider (${primary}) interrupted after streaming started; not falling back.`
+      const runAttempt = async (promptToUse: string) => {
+        const primaryResult = await attemptProvider(
+          primary,
+          messages,
+          promptToUse,
+          maxTokens,
+          temperature,
+          emit
         );
-        controller.close();
-        return;
-      }
 
-      console.warn(
-        `[llm] Primary provider (${primary}) failed before first token; falling back to ${secondary}.`
-      );
+        if (primaryResult.ok) {
+          flushSanitized(true);
+          if (!mismatchDetected) {
+            console.info(`[llm] Stream completed using primary provider: ${primary}`);
+          }
+          return true;
+        }
 
-      const secondaryResult = await attemptProvider(
-        secondary,
-        messages,
-        systemPrompt,
-        maxTokens,
-        temperature,
-        emit
-      );
+        logProviderFailure(primaryResult.details, "primary");
 
-      if (secondaryResult.ok) {
-        flushSanitized(true);
-        console.info(`[llm] Stream completed using fallback provider: ${secondary}`);
-        controller.close();
-        return;
-      }
+        if (primaryResult.hasYielded || emittedAny || pendingBuffer.length > 0) {
+          flushSanitized(true);
+          console.warn(
+            `[llm] Primary provider (${primary}) interrupted after streaming started; not falling back.`
+          );
+          return true;
+        }
 
-      logProviderFailure(secondaryResult.details, "fallback");
-
-      if (secondaryResult.hasYielded || emittedAny || pendingBuffer.length > 0) {
-        flushSanitized(true);
         console.warn(
-          `[llm] Fallback provider (${secondary}) interrupted after streaming started.`
+          `[llm] Primary provider (${primary}) failed before first token; falling back to ${secondary}.`
         );
+
+        const secondaryResult = await attemptProvider(
+          secondary,
+          messages,
+          promptToUse,
+          maxTokens,
+          temperature,
+          emit
+        );
+
+        if (secondaryResult.ok) {
+          flushSanitized(true);
+          if (!mismatchDetected) {
+            console.info(`[llm] Stream completed using fallback provider: ${secondary}`);
+          }
+          return true;
+        }
+
+        logProviderFailure(secondaryResult.details, "fallback");
+
+        if (secondaryResult.hasYielded || emittedAny || pendingBuffer.length > 0) {
+          flushSanitized(true);
+          console.warn(
+            `[llm] Fallback provider (${secondary}) interrupted after streaming started.`
+          );
+          return true;
+        }
+
+        return false;
+      };
+
+      const okFirst = await runAttempt(systemPrompt);
+      if (mismatchDetected && !emittedAny) {
+        console.warn(
+          `[llm] Language mismatch detected for selector="${language}"; regenerating once with stricter instruction.`
+        );
+        mismatchDetected = false;
+        languageChecked = false;
+        pendingBuffer = "";
+        const strictPrefix =
+          language === "hi"
+            ? "CRITICAL: Your previous draft was in the wrong language. Reply ONLY in Hindi (Devanagari script, zero English words).\n"
+            : "CRITICAL: Your previous draft was in the wrong language. Reply ONLY in English (zero Hindi/Devanagari words).\n";
+        const okRetry = await runAttempt(strictPrefix + systemPrompt);
+        if (okRetry && !mismatchDetected) {
+          controller.close();
+          return;
+        }
+      } else if (okFirst && !mismatchDetected) {
         controller.close();
         return;
       }

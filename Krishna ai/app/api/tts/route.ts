@@ -1,4 +1,7 @@
-import { synthesizeKrishnaSpeech } from "@/lib/tts";
+import {
+  GEMINI_TTS_MODEL,
+  synthesizeKrishnaSpeech,
+} from "@/lib/tts";
 
 const MAX_TTS_CHARS = 800;
 const RATE_LIMIT_WINDOW_MS = 60_000;
@@ -86,8 +89,19 @@ export async function POST(req: Request): Promise<Response> {
       },
     });
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    console.error("[api/tts] Synthesis failed:", message);
+    const httpStatus =
+      typeof (error as { status?: unknown })?.status === "number"
+        ? (error as { status: number }).status
+        : null;
+    const rawMsg = error instanceof Error ? error.message : String(error);
+    const apiKey = process.env.GEMINI_API_KEY?.trim() ?? "";
+    const redacted = apiKey.length > 4 ? rawMsg.split(apiKey).join("[REDACTED]") : rawMsg;
+    console.error("[api/tts] Synthesis failed:", {
+      model: GEMINI_TTS_MODEL,
+      apiKeyExists: Boolean(apiKey),
+      httpStatus,
+      responseBody: redacted.slice(0, 300),
+    });
     return Response.json(
       { error: "Voice service unavailable." },
       { status: 503 }
