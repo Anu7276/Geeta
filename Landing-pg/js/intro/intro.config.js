@@ -20,7 +20,7 @@ export const CONFIG = {
 
   ribbonEnabled: true,
   ribbonStartOffsetSec: -1.05,    // relative to the flute landing time
-  ribbonHeadSec: 2.4,
+  ribbonHeadSec: 2.8,
   ribbonHeadEase: "power2.inOut",
   ribbonSettleDelaySec: 1.0,
   ribbonSettleSec: 1.8,

@@ -40,7 +40,6 @@ stage.appendChild(fluteImg);
 const ribbon = createRibbon({ stage });
 ribbon.setState({ head: 1, settle: 1, glint: 1 });
 
-// Display raw texture tile in the debug strip
 const texWrap = document.getElementById("lab-tex-wrap");
 if (ribbon._textureReady) {
   ribbon._textureReady.then((res) => {
@@ -99,18 +98,19 @@ document.getElementById("btn-play").addEventListener("click", () => {
   });
 
   playTl
-    .to(R, { head: 1, duration: 2.4, ease: "power2.inOut", onUpdate: push }, 0)
-    .to(R, { settle: 1, duration: 1.8, ease: "expo.out", onUpdate: push }, 1.0)
-    .to(R, { glint: 1, duration: 1.0, ease: "power1.inOut", onUpdate: push }, 2.1);
+    .to(R, { head: 1, duration: CONFIG.ribbonHeadSec, ease: CONFIG.ribbonHeadEase, onUpdate: push }, 0)
+    .to(R, { settle: 1, duration: CONFIG.ribbonSettleSec, ease: CONFIG.ribbonSettleEase, onUpdate: push }, CONFIG.ribbonSettleDelaySec)
+    .to(R, { glint: 1, duration: CONFIG.ribbonGlintSec, ease: "power1.inOut", onUpdate: push }, CONFIG.ribbonGlintAtSec);
 });
 
 // 5. Path & marquee sliders
 const PARAM_SLIDERS = [
-  { id: "ctrl-marquee-speed", valId: "val-marquee-speed", key: "marqueeSpeed", decimals: 0 },
-  { id: "ctrl-basetilt", valId: "val-basetilt", key: "baseTiltDeg", decimals: 0 },
-  { id: "ctrl-depth", valId: "val-depth", key: "depthAmpU", decimals: 3 },
-  { id: "ctrl-returndim", valId: "val-returndim", key: "returnDim", decimals: 2 },
+  { id: "ctrl-marquee-speed", valId: "val-marquee-speed", key: "marqueeIdleSpeed", decimals: 0 },
   { id: "ctrl-widthu", valId: "val-widthu", key: "widthU", decimals: 3 },
+  { id: "ctrl-start-taper", valId: "val-start-taper", key: "startTaperU", decimals: 2 },
+  { id: "ctrl-end-taper", valId: "val-end-taper", key: "endTaperU", decimals: 2 },
+  { id: "ctrl-pinch", valId: "val-pinch", key: "pinchAmount", decimals: 2 },
+  { id: "ctrl-depth", valId: "val-depth", key: "zSpanU", decimals: 3 },
 ];
 
 for (const s of PARAM_SLIDERS) {
@@ -126,19 +126,16 @@ for (const s of PARAM_SLIDERS) {
     if (s.key === "widthU") {
       const info = ribbon.getLayout();
       const stageW = info?.stageW || 1000;
-      const uDesign = info?.uDesign || 980;
       const widthPx = Math.min(Math.max(stageW * RIBBON_CONFIG.inkWidthRatio * num, RIBBON_CONFIG.widthMinPx), RIBBON_CONFIG.widthMaxPx);
       const widthDesign = widthPx / (stageW / 1000);
       ribbon._updateParams({ widthU: num, widthDesign, tileWorldLength: RIBBON_CONFIG.tileWidthMult * widthDesign });
-    } else if (s.key === "returnDim") {
-      ribbon._updateParams({ [s.key]: num });
     } else {
       ribbon._updateParams({ [s.key]: num });
     }
   });
 }
 
-// 6. Toggles & sketch overlay aligned to live text
+// 6. Toggles & reference overlay aligned to live text
 const ctrlRef = document.getElementById("ctrl-ref");
 const valRef = document.getElementById("val-ref");
 const refImg = document.getElementById("lab-ref-img");
@@ -158,65 +155,39 @@ const metricsEl = document.getElementById("lab-metrics");
 ctrlMarquee.checked = RIBBON_CONFIG.marqueeEnabled;
 ctrlGlow.checked = RIBBON_CONFIG.glowEnabled;
 
-function alignSketchOverlay() {
+function alignReferenceOverlay() {
   if (!refImg.naturalWidth) return;
   const stageRect = stage.getBoundingClientRect();
   const liveInkWidth = stageRect.width * RIBBON_CONFIG.inkWidthRatio;
-  const imgScale = liveInkWidth / 1224;
+  const imgScale = liveInkWidth / 1125;
   const centerX = stageRect.left + stageRect.width * 0.5;
   const centerY = stageRect.top + stageRect.height * 0.5;
-  refImg.style.left = `${centerX - 948 * imgScale}px`;
-  refImg.style.top = `${centerY - 437 * imgScale}px`;
+  refImg.style.left = `${centerX - 727.5 * imgScale}px`;
+  refImg.style.top = `${centerY - 305 * imgScale}px`;
   refImg.style.width = `${refImg.naturalWidth * imgScale}px`;
   refImg.style.height = "auto";
 }
-refImg.addEventListener("load", alignSketchOverlay);
-window.addEventListener("resize", alignSketchOverlay);
+refImg.addEventListener("load", alignReferenceOverlay);
+window.addEventListener("resize", alignReferenceOverlay);
 
 ctrlRef.addEventListener("input", () => {
   const op = parseFloat(ctrlRef.value);
   valRef.textContent = op.toFixed(2);
-  alignSketchOverlay();
+  alignReferenceOverlay();
   refImg.style.opacity = String(op);
 });
 
-ctrlMarquee.addEventListener("change", () => {
-  ribbon._updateParams({ marqueeEnabled: ctrlMarquee.checked });
-});
+ctrlMarquee.addEventListener("change", () => ribbon._updateParams({ marqueeEnabled: ctrlMarquee.checked }));
+ctrlIdle.addEventListener("change", () => ribbon.setIdle(ctrlIdle.checked));
+ctrlGlow.addEventListener("change", () => ribbon._updateParams({ glowEnabled: ctrlGlow.checked }));
+ctrlEdgeGlow.addEventListener("change", () => ribbon._setIsolateFlags({ edgeGlow: ctrlEdgeGlow.checked }));
+ctrlTipGlow.addEventListener("change", () => ribbon._setIsolateFlags({ tipGlow: ctrlTipGlow.checked }));
+ctrlWireframe.addEventListener("change", () => ribbon._setWireframe(ctrlWireframe.checked));
+ctrlSeam.addEventListener("change", () => ribbon._setSeamDebug(ctrlSeam.checked));
+ctrlLanes.addEventListener("change", () => ribbon._setLaneDebug(ctrlLanes.checked));
+ctrlOrientTex.addEventListener("change", () => ribbon._setOrientationTest(ctrlOrientTex.checked));
 
-ctrlIdle.addEventListener("change", () => {
-  ribbon.setIdle(ctrlIdle.checked);
-});
-
-ctrlGlow.addEventListener("change", () => {
-  ribbon._updateParams({ glowEnabled: ctrlGlow.checked });
-});
-
-ctrlEdgeGlow.addEventListener("change", () => {
-  ribbon._setIsolateFlags({ edgeGlow: ctrlEdgeGlow.checked });
-});
-
-ctrlTipGlow.addEventListener("change", () => {
-  ribbon._setIsolateFlags({ tipGlow: ctrlTipGlow.checked });
-});
-
-ctrlWireframe.addEventListener("change", () => {
-  ribbon._setWireframe(ctrlWireframe.checked);
-});
-
-ctrlSeam.addEventListener("change", () => {
-  ribbon._setSeamDebug(ctrlSeam.checked);
-});
-
-ctrlLanes.addEventListener("change", () => {
-  ribbon._setLaneDebug(ctrlLanes.checked);
-});
-
-ctrlOrientTex.addEventListener("change", () => {
-  ribbon._setOrientationTest(ctrlOrientTex.checked);
-});
-
-// Turn Inspector (3x zoom onto any of the 3 tips or 3 loop tops)
+// Twist Turn Inspector (3x zoom)
 let activeTurn = "reset";
 function applyTurnZoom() {
   if (activeTurn === "reset") {
@@ -225,17 +196,14 @@ function applyTurnZoom() {
     return;
   }
   const info = ribbon.getLayout();
-  if (!info) return;
-  const [kind, idxStr] = activeTurn.split("-");
-  const idx = parseInt(idxStr, 10);
-  const pt = kind === "tip" ? info.tipPointsU?.[idx] : info.topPointsU?.[idx];
+  if (!info || !info.twistTurnPointsU) return;
+  const idx = parseInt(activeTurn.split("-")[1], 10);
+  const pt = info.twistTurnPointsU[idx];
   if (!pt) return;
   const [sx, sy] = uToScreen(pt[0], pt[1], info);
   const zoom = 3;
-  const tx = info.viewportW * 0.5 - sx * zoom;
-  const ty = info.viewportH * 0.5 - sy * zoom;
   labOverlay.style.transformOrigin = "0 0";
-  labOverlay.style.transform = `translate(${tx}px, ${ty}px) scale(${zoom})`;
+  labOverlay.style.transform = `translate(${info.viewportW * 0.5 - sx * zoom}px, ${info.viewportH * 0.5 - sy * zoom}px) scale(${zoom})`;
 }
 
 document.getElementById("lab-turn-grid").addEventListener("click", (e) => {
@@ -249,7 +217,7 @@ document.getElementById("lab-turn-grid").addEventListener("click", (e) => {
 });
 window.addEventListener("resize", applyTurnZoom);
 
-// 7. ?debug=1 centerline, tip vertices (15, 35, 57), text-visible zones & metrics
+// 7. ?debug=1 centerline, waypoint indices, 3 text runs, 3 twist turns & metrics
 const isDebug = new URLSearchParams(window.location.search).has("debug");
 const debugCanvas = document.getElementById("lab-debug-canvas");
 const debugCtx = isDebug && debugCanvas ? debugCanvas.getContext("2d") : null;
@@ -283,18 +251,41 @@ function drawDebugOverlay(info) {
   }
   debugCtx.stroke();
 
-  // Tip vertices (15, 35, 57)
-  if (info.tipPointsU) {
-    const labels = ["15", "35", "57"];
+  // Three text runs
+  if (info.runRangesU && info.samplePosU) {
+    for (const rr of info.runRangesU) {
+      debugCtx.strokeStyle = rr.flip > 0.5 ? "rgba(251, 146, 60, 0.9)" : "rgba(74, 222, 128, 0.9)";
+      debugCtx.lineWidth = 4;
+      debugCtx.beginPath();
+      for (let i = rr.i0; i <= rr.i1; i++) {
+        const [sx, sy] = uToScreen(info.samplePosU[i * 2], info.samplePosU[i * 2 + 1], info);
+        if (i === rr.i0) debugCtx.moveTo(sx, sy);
+        else debugCtx.lineTo(sx, sy);
+      }
+      debugCtx.stroke();
+    }
+  }
+
+  // Three twist turns
+  if (info.twistTurnPointsU) {
     debugCtx.fillStyle = "#f43f5e";
     debugCtx.font = "bold 11px monospace";
-    for (let i = 0; i < info.tipPointsU.length; i++) {
-      const [tx, ty] = uToScreen(info.tipPointsU[i][0], info.tipPointsU[i][1], info);
+    const labels = ["6.5", "31", "40"];
+    for (let i = 0; i < info.twistTurnPointsU.length; i++) {
+      const [tx, ty] = uToScreen(info.twistTurnPointsU[i][0], info.twistTurnPointsU[i][1], info);
       debugCtx.beginPath();
       debugCtx.arc(tx, ty, 5, 0, Math.PI * 2);
       debugCtx.fill();
-      debugCtx.fillText(`tip ${labels[i] || i}`, tx + 8, ty + 4);
+      debugCtx.fillText(`twist ${labels[i]}`, tx + 7, ty + 4);
     }
+  }
+
+  // Waypoint indices
+  debugCtx.fillStyle = "rgba(255, 255, 255, 0.65)";
+  debugCtx.font = "9px monospace";
+  for (let i = 0; i < RIBBON_CONFIG.waypoints.length; i += 2) {
+    const [wx, wy] = uToScreen(RIBBON_CONFIG.waypoints[i][0], RIBBON_CONFIG.waypoints[i][1], info);
+    debugCtx.fillText(String(i), wx + 3, wy - 3);
   }
   debugCtx.restore();
 }
@@ -303,13 +294,11 @@ function updateReadout() {
   const info = ribbon.getLayout();
   if (info) {
     fpsEl.textContent = `${info.fps || 0} fps`;
-    const b = info.bboxU;
-    const bboxStr = b ? `[${b.minX.toFixed(3)}, ${b.maxX.toFixed(3)}] x [${b.minY.toFixed(3)}, ${b.maxY.toFixed(3)}] U` : "";
     metricsEl.textContent =
       `viewport: ${Math.round(info.viewportW)}x${Math.round(info.viewportH)}  s: ${info.s.toFixed(3)}\n` +
-      `minR: ${info.minBendRadiusW.toFixed(2)} w (${info.minCurvatureRadiusU.toFixed(3)} U)\n` +
-      `minProjW: ${info.minProjWidthRatio.toFixed(2)}  maxDev: ${info.maxDeviationU.toFixed(3)} U\n` +
-      `len: ${info.pathLengthU.toFixed(2)} U  width: ${info.widthPx.toFixed(1)}px\n` +
+      `minR ord: ${info.minROrdU.toFixed(3)} U  twist: ${info.minRTwistU.toFixed(3)} U\n` +
+      `maxDev: ${info.maxDeviationU.toFixed(4)} U  len: ${info.pathLengthU.toFixed(2)} U\n` +
+      `width: ${info.widthPx.toFixed(1)}px  minProjW: ${info.minProjWidthRatio.toFixed(2)}\n` +
       `DPR: ${info.dpr.toFixed(2)}  tier: ${info.tier}  fps: ${info.fps || 0} (${info.frameMs.toFixed(2)}ms)`;
     if (isDebug) drawDebugOverlay(info);
   }
