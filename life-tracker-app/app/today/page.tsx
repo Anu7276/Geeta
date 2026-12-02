@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { supabase } from '@/lib/supabase';
 import { todayLocal } from '@/lib/date';
@@ -57,7 +58,12 @@ export default function TodayPage() {
     return (
         <main className="mx-auto max-w-md p-4">
             <h1 className="mb-1 text-2xl font-bold">Today</h1>
-            <p className="mb-4 text-sm text-gray-500">{date}</p>
+            <div className="mb-4 flex items-center justify-between">
+                <p className="text-sm text-gray-500">{date}</p>
+                <Link href="/habits" className="text-sm text-blue-600">
+                    Manage habits
+                </Link>
+            </div>
             <div className="space-y-3">
                 {habits.map((h) => (
                     <HabitCard
