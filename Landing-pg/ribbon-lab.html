@@ -27,10 +27,10 @@
 
     .lab-ref-overlay {
       position: absolute;
-      inset: 0;
-      width: 100%;
-      height: 100%;
-      object-fit: contain;
+      left: 0;
+      top: 0;
+      max-width: none;
+      max-height: none;
       pointer-events: none;
       opacity: 0;
       z-index: 50;
@@ -56,6 +56,28 @@
       flex-direction: column;
       gap: 7px;
       box-shadow: 0 8px 28px rgba(0, 0, 0, 0.55);
+    }
+
+    .lab-turn-grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 4px;
+    }
+
+    .lab-turn-btn {
+      background: rgba(255, 255, 255, 0.08);
+      color: #eaeaea;
+      border: 1px solid rgba(245, 198, 106, 0.25);
+      border-radius: 4px;
+      padding: 4px 2px;
+      font-size: 10px;
+      cursor: pointer;
+    }
+
+    .lab-turn-btn.is-active {
+      background: #f5c66a;
+      color: #1b1b1b;
+      font-weight: 600;
     }
 
     .lab-metrics {
@@ -193,7 +215,7 @@
 <body>
   <div class="intro-overlay" id="lab-overlay">
     <div class="intro-stage" id="lab-stage"></div>
-    <img src="docs/ribbon-reference.jpeg" alt="Reference overlay" class="lab-ref-overlay" id="lab-ref-img">
+    <img src="docs/ribbon_flow_target_preview.png" alt="Reference flow overlay" class="lab-ref-overlay" id="lab-ref-img">
     <canvas id="lab-debug-canvas" style="position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:60;"></canvas>
   </div>
 
@@ -226,43 +248,28 @@
     </div>
 
     <div class="lab-row">
-      <div class="lab-label"><span>Loops</span><span id="val-loops">2.50</span></div>
-      <input type="range" id="ctrl-loops" min="2" max="3" step="0.05" value="2.5">
+      <div class="lab-label"><span>Band Width (U)</span><span id="val-widthu">0.055</span></div>
+      <input type="range" id="ctrl-widthu" min="0.03" max="0.09" step="0.002" value="0.055">
     </div>
 
     <div class="lab-row">
-      <div class="lab-label"><span>Pitch</span><span id="val-pitch">691</span></div>
-      <input type="range" id="ctrl-pitch" min="240" max="900" step="10" value="691">
+      <div class="lab-label"><span>Start Taper (U)</span><span id="val-start-taper">0.10</span></div>
+      <input type="range" id="ctrl-start-taper" min="0.02" max="0.30" step="0.01" value="0.10">
     </div>
 
     <div class="lab-row">
-      <div class="lab-label"><span>Ry</span><span id="val-ry">170</span></div>
-      <input type="range" id="ctrl-ry" min="80" max="300" step="5" value="170">
+      <div class="lab-label"><span>End Taper (U)</span><span id="val-end-taper">0.30</span></div>
+      <input type="range" id="ctrl-end-taper" min="0.05" max="0.60" step="0.02" value="0.30">
     </div>
 
     <div class="lab-row">
-      <div class="lab-label"><span>Rz</span><span id="val-rz">300</span></div>
-      <input type="range" id="ctrl-rz" min="150" max="450" step="10" value="300">
+      <div class="lab-label"><span>Pinch Amount</span><span id="val-pinch">0.48</span></div>
+      <input type="range" id="ctrl-pinch" min="0.35" max="0.80" step="0.01" value="0.48">
     </div>
 
     <div class="lab-row">
-      <div class="lab-label"><span>Tilt (deg)</span><span id="val-tilt">50</span></div>
-      <input type="range" id="ctrl-tilt" min="20" max="75" step="1" value="50">
-    </div>
-
-    <div class="lab-row">
-      <div class="lab-label"><span>Roll (deg)</span><span id="val-roll">6</span></div>
-      <input type="range" id="ctrl-roll" min="-20" max="20" step="1" value="6">
-    </div>
-
-    <div class="lab-row">
-      <div class="lab-label"><span>Yaw (deg)</span><span id="val-yaw">6</span></div>
-      <input type="range" id="ctrl-yaw" min="-25" max="25" step="1" value="6">
-    </div>
-
-    <div class="lab-row">
-      <div class="lab-label"><span>Ribbon Width</span><span id="val-width">56</span></div>
-      <input type="range" id="ctrl-width" min="22" max="110" step="1" value="56">
+      <div class="lab-label"><span>Depth Span (U)</span><span id="val-depth">0.060</span></div>
+      <input type="range" id="ctrl-depth" min="0.01" max="0.12" step="0.005" value="0.06">
     </div>
 
     <div class="lab-row">
@@ -273,10 +280,23 @@
     <div class="lab-checks">
       <label class="lab-check"><input type="checkbox" id="ctrl-marquee" checked> Marquee</label>
       <label class="lab-check"><input type="checkbox" id="ctrl-idle"> Idle motion</label>
-      <label class="lab-check"><input type="checkbox" id="ctrl-glow" checked> Halo Glow</label>
+      <label class="lab-check"><input type="checkbox" id="ctrl-glow" checked> Halo</label>
+      <label class="lab-check"><input type="checkbox" id="ctrl-edge-glow" checked> Edge glow</label>
+      <label class="lab-check"><input type="checkbox" id="ctrl-tip-glow" checked> Tip glow</label>
+      <label class="lab-check"><input type="checkbox" id="ctrl-wireframe"> Wireframe</label>
       <label class="lab-check"><input type="checkbox" id="ctrl-seam"> Seam debug</label>
       <label class="lab-check"><input type="checkbox" id="ctrl-lanes"> Lanes</label>
       <label class="lab-check"><input type="checkbox" id="ctrl-orient-tex"> Orientation test</label>
+    </div>
+
+    <div class="lab-row">
+      <div class="lab-label"><span>Twist Turn Inspector (3x zoom)</span></div>
+      <div class="lab-turn-grid" id="lab-turn-grid">
+        <button type="button" class="lab-turn-btn" data-turn="twist-0">Twist 1</button>
+        <button type="button" class="lab-turn-btn" data-turn="twist-1">Twist 2</button>
+        <button type="button" class="lab-turn-btn" data-turn="twist-2">Twist 3</button>
+        <button type="button" class="lab-turn-btn is-active" data-turn="reset">Reset</button>
+      </div>
     </div>
 
     <div class="lab-metrics" id="lab-metrics">Loading layout...</div>

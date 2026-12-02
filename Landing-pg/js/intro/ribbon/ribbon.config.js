@@ -1,94 +1,121 @@
 /**
- * Configuration for the 3D Sanskrit Ribbon.
- * Vertical band ratios are relative to stageH (~311px at a 1000px-wide stage)
- * so the ribbon frames the text tightly at every viewport size.
+ * Configuration for the 3D Sanskrit Ribbon (Revision 10 finishing pass).
+ * Spatial units: 1 U = stageW * inkWidthRatio (text ink width).
  */
 export const RIBBON_CONFIG = {
-  // Responsive layout & vertical band ratios
-  textHalf: 500,              // Half-width of text in design units
-  reachRatio: 0.90,           // Outer reach as fraction of viewHalf
-  reachMinMult: 1.15,         // Min outer reach as multiple of textHalf
-  reachMaxMult: 2.0,          // Max outer reach as multiple of textHalf
-  bandTopRatio: 0.59,         // Band top = textCenterY - bandTopRatio * stageH
-  bandBottomRatio: 0.65,      // Band bottom = textCenterY + bandBottomRatio * stageH
-  vsMin: 0.25,                // Min vertical scale (allows tight band fit)
-  vsMax: 1.25,                // Max vertical scale
-  widthStageRatio: 0.056,     // Ribbon width as fraction of stageWidth
-  widthMinPx: 22,             // Min ribbon width in CSS px
+  // Path & responsive scale
+  inkWidthRatio: 0.98,        // 1 U = stageW * 0.98
+  widthU: 0.055,              // Band width w0 in U
+  widthMinPx: 20,             // Min ribbon width in CSS px
   widthMaxPx: 64,             // Max ribbon width in CSS px
-  mobileBreakpointPx: 600,    // Viewport width below which loops drops to 2
-  mobileLoops: 2,
-  desktopLoops: 2.5,
+  tileWidthMult: 8.0,         // Tile length (~0.44 U) so each run shows >= 1 full phrase
+  safeMarginFrac: 0.05,       // Vertical viewport 5% safety fit
+  bleedEdges: false,          // Default false: both tips stay inside frame
 
-  // Baseline coil orientation & radii (at vs = 1)
-  loops: 2.5,
-  theta0: Math.PI,            // Start upper/back at left extreme
-  ry: 170,                    // Baseline local Y radius
-  rz: 300,                    // Baseline local Z radius
-  tiltDeg: 50,                // Rotation about X (degrees)
-  rollDeg: 6,                 // Rotation about Z (degrees)
-  yawDeg: 6,                  // Rotation about Y (degrees)
-  centerOffsetY: 0,
+  // 50 waypoints in text units U (idx 0 = start top-left, idx 49 = end bottom-right)
+  waypoints: [
+    [-0.584, 0.182], [-0.469, 0.18], [-0.336, 0.184], [-0.202, 0.185], [-0.096, 0.18],
+    [-0.011, 0.167], [0.036, 0.142], [0.031, 0.111], [-0.024, 0.089], [-0.131, 0.08],
+    [-0.256, 0.082], [-0.371, 0.078], [-0.464, 0.062], [-0.522, 0.027], [-0.553, -0.027],
+    [-0.556, -0.08], [-0.533, -0.124], [-0.478, -0.154], [-0.389, -0.154], [-0.291, -0.147],
+    [-0.193, -0.136], [-0.104, -0.116], [-0.024, -0.084], [0.056, -0.06], [0.136, -0.036],
+    [0.216, -0.012], [0.296, 0.024], [0.367, 0.062], [0.438, 0.089], [0.509, 0.093],
+    [0.562, 0.067], [0.591, 0.013], [0.573, -0.04], [0.518, -0.084], [0.42, -0.12],
+    [0.313, -0.147], [0.198, -0.166], [0.091, -0.178], [0.036, -0.184], [0.004, -0.198],
+    [-0.01, -0.22], [0.008, -0.239], [0.056, -0.252], [0.127, -0.257], [0.224, -0.253],
+    [0.331, -0.242], [0.438, -0.238], [0.544, -0.245], [0.624, -0.259], [0.653, -0.268],
+  ],
+  twistTurnIndices: [6.5, 31.0, 40.0],
+  minRadiusOrdU: 0.080,
+  minRadiusTwistU: 0.035,
+  minSamples: 950,
+  maxSamples: 1200,
+  samplesPer90Deg: 24,        // >= 24 samples per 90 deg at twist turns
+  profileSigmaWidths: 0.4,    // Gaussian smoothing sigma = 0.4 * band width
 
-  // Lead-in & lead-out sampling
-  leadInSamples: 60,
-  leadOutSamples: 60,
-  samplesPerLoop: 180,
+  // Band shape: tapers & twist-turn pinches
+  startTaperU: 0.10,          // 0 -> w0 over first 0.10 U (smootherstep)
+  endTaperU: 0.30,            // w0 -> 0 over last 0.30 U (smootherstep)
+  pinchAmount: 0.48,
+  pinchHalfWidths: 1.6,
+  twistPeakDeg: 60,
 
-  // Band, tip taper & texture mapping
-  width: 56,                  // Design-unit width (recomputed by computeLayout)
-  tileWorldLength: 560,       // World units per texture tile repeat
-  tipTaperFrac: 1.2,          // Head tip tapers to a soft point over tipTaperFrac * width
-  tipGlowFrac: 0.06,          // Short white-hot highlight fade behind head (fraction of total arc)
-  glintWidthFrac: 0.08,       // Glint band width as fraction of total arc
-  glintBoost: 1.6,            // Text/edge intensity multiplier inside glint
+  // Layering & depth
+  useFrontCanvas: false,
+  zStartU: -0.10,
+  zSpanU: 0.06,
 
-  // Marquee text scroll
+  // Three text runs only (1.2w fade at both ends)
+  textRuns: [
+    { name: "Run A", start: 1.3, end: 4.6, flip: 0 },
+    { name: "Run B", start: 17.3, end: 21.0, flip: 0 },
+    { name: "Run C", start: 34.0, end: 37.3, flip: 1 },
+  ],
+  textFadeWidths: 1.2,
+
+  // Band, tip highlight & glint
+  width: 53.9,
+  tileWorldLength: 431,
+  tipTaperFrac: 1.2,
+  tipGlowFrac: 0.06,
+  glintWidthFrac: 0.08,
+  glintBoost: 1.6,
+
+  // Marquee text scroll (2.0x boost easing to calm 70 design units/s)
   marqueeEnabled: true,
-  marqueeSpeed: 110,          // Design units/sec
-  marqueeEntranceBoost: 2.0,  // Speed multiplier at start, easing to 1.0 with settle
+  marqueeSpeed: 70,
+  marqueeIdleSpeed: 70,
+  marqueeEntranceBoost: 2.0,
 
   // Settle choreography
-  settleRadiusMult: 1.15,     // Coil radii multiplier at settle=0 -> 1.0
-  settlePitchMult: 1.08,      // Pitch/reach multiplier at settle=0 -> 1.0
-  settleDollyMult: 1.12,      // Camera distance multiplier at settle=0 -> 1.0
-  settleYawDeg: -2.5,         // Camera yaw offset at settle=0 -> 0
-  ribbonSettleScale: false,   // Optional: scale stage + canvases 1.03 -> 1.0 during settle
+  settleScale: 1.06,
+  settleDollyMult: 1.04,
+  settleYawDeg: -1.0,
+  ribbonSettleScale: false,
 
-  // Texture appearance
+  // Texture appearance (Amita Bold, #ffd21f, single lotus between phrases)
   texWidth: 2048,
   texHeight: 256,
   mantraText: "ॐ नमो भगवते वासुदेवाय ॥",
   fontFamily: "Amita",
   fontWeight: "700",
-  fontSizePx: 92,
-  textColorTop: "#ffe9a8",
-  textColorMid: "#f5c66a",
-  textColorBot: "#ffb347",
+  fontSizePx: 118,
+  textColor: "#ffd21f",
 
-  // Material & shader look
-  baseAlphaMin: 0.10,
-  baseAlphaMax: 0.16,
-  edgeWidth: 0.06,
-  emissiveBoost: 1.45,
-  farAlphaScale: 0.62,
-  farDimScale: 0.78,
-  zSoftWidth: 20.0,           // Soft z-seam ramp half-width [-20, +20]
+  // Glassy amber material & colour stops
+  rimStop: 0.03,
+  rimColor: "#ffe68a",
+  rimAlpha: 0.92,
+  centerAlpha: 0.22,
+  specularV: 0.30,
+  specularIntensity: 0.35,
+  twistHotRatio: 0.70,
+  twistHotMix: 0.60,
+  backDim: 0.70,
+  emissiveBoost: 1.35,
+  zSoftWidth: 16.0,
 
-  // Halo mesh
+  // Halo mesh (1.9x width, orange (255,140,0), peak 0.28, MAX blending)
   glowEnabled: true,
-  haloWidthMult: 1.4,
-  haloOpacity: 0.24,
+  haloWidthMult: 1.9,
+  haloOpacity: 0.28,
+  haloFalloffWidth: 0.30,
 
-  // Particles (quality tier "high" only)
+  // Sparkle dust (tier "high" only, merged head trail + edge dust)
   maxParticles: 140,
 
-  // Idle motion
-  idleNormalAmp: 4.5,
-  idleTwistDeg: 3.0,
-  idlePeriodSec: 7.5,
+  // Idle silk flutter (damped to 40% on text-bearing runs)
+  idleTwistDeg: 2.2,
+  idleFlutterAmpU: 0.006,
+  idleFlutterWaveU: 0.9,
+  idleTextDamp: 0.40,
+  idlePeriodSec: 7.0,
   idleGlintPeriodSec: 5.0,
   lowTierFps: 30,
+
+  // Exit timings
+  exitGlowSec: 0.25,
+  exitBodySec: 0.35,
 
   // Camera & adaptive quality
   fovDeg: 30,

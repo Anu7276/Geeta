@@ -2,18 +2,13 @@ import * as THREE from "three";
 
 /**
  * Draws a symmetrical line-art lotus icon centered at (cx, cy) with given size.
- * @param {CanvasRenderingContext2D} ctx
- * @param {number} cx
- * @param {number} cy
- * @param {number} size - Approximate overall height/width in px.
- * @param {CanvasGradient|string} strokeStyle
  */
 function drawLotusIcon(ctx, cx, cy, size, strokeStyle) {
   const s = size * 0.5;
   ctx.save();
   ctx.translate(cx, cy + s * 0.08);
   ctx.strokeStyle = strokeStyle;
-  ctx.fillStyle = "rgba(245, 198, 106, 0.12)";
+  ctx.fillStyle = "rgba(255, 210, 31, 0.16)";
   ctx.lineWidth = Math.max(2.5, size * 0.036);
   ctx.lineJoin = "round";
   ctx.lineCap = "round";
@@ -72,12 +67,8 @@ function drawLotusIcon(ctx, cx, cy, size, strokeStyle) {
 }
 
 /**
- * Loads the configured Devanagari font and builds a seamless repeating
- * CanvasTexture tile containing the mantra and a vector lotus icon.
- *
- * @param {Object} config - RIBBON_CONFIG object.
- * @param {number} [maxAnisotropy=8] - Renderer's capabilities.getMaxAnisotropy().
- * @returns {Promise<{ texture: THREE.CanvasTexture, canvas: HTMLCanvasElement }>}
+ * Builds a seamless repeating CanvasTexture tile:
+ * [phrase ॥][gap][one lotus][gap] — single lotus between phrases at any scroll phase.
  */
 export async function createRibbonTexture(config, maxAnisotropy = 8) {
   const {
@@ -87,12 +78,9 @@ export async function createRibbonTexture(config, maxAnisotropy = 8) {
     fontFamily,
     fontWeight,
     fontSizePx,
-    textColorTop,
-    textColorMid,
-    textColorBot,
+    textColor = "#ffd21f",
   } = config;
 
-  // Ensure the @font-face is loaded before drawing onto the 2D canvas
   try {
     await document.fonts.load(`${fontWeight} ${fontSizePx}px "${fontFamily}"`, mantraText);
     await document.fonts.ready;
@@ -107,7 +95,6 @@ export async function createRibbonTexture(config, maxAnisotropy = 8) {
   const ctx = canvas.getContext("2d");
   ctx.clearRect(0, 0, texWidth, texHeight);
 
-  // Explicit LTR, no letterSpacing so Devanagari matras & ligatures shape properly
   ctx.direction = "ltr";
   ctx.font = `${fontWeight} ${fontSizePx}px "${fontFamily}", serif`;
   ctx.textBaseline = "middle";
@@ -116,30 +103,28 @@ export async function createRibbonTexture(config, maxAnisotropy = 8) {
   const metrics = ctx.measureText(mantraText);
   const textW = metrics.width;
   const lotusSize = Math.round(texHeight * 0.46);
-  const gap = Math.max(40, (texWidth - textW - lotusSize) * 0.5);
+  const gap = Math.max(36, (texWidth - textW - lotusSize) * 0.5);
 
-  // Center the [mantra + gap + lotus] pattern seamlessly across the tile
   const startX = gap * 0.5;
-  const centerY = texHeight * 0.53; // slight optical centering for Devanagari shirorekha
+  const lotusX = startX + textW + gap + lotusSize * 0.5;
+  const centerY = texHeight * 0.53;
 
-  const grad = ctx.createLinearGradient(0, texHeight * 0.2, 0, texHeight * 0.8);
-  grad.addColorStop(0, textColorTop);
-  grad.addColorStop(0.5, textColorMid);
-  grad.addColorStop(1, textColorBot);
-
-  // Soft warm glow behind text & lotus
   ctx.save();
-  ctx.shadowColor = "rgba(255, 185, 70, 0.65)";
+  // Soft orange outer glow
+  ctx.shadowColor = "rgba(255, 130, 0, 0.78)";
   ctx.shadowBlur = 10;
-  ctx.fillStyle = grad;
+  ctx.fillStyle = textColor;
   ctx.fillText(mantraText, startX, centerY);
 
-  // Draw crisp pass on top
+  // 1px dark inner shadow/outline for contrast on bright rim, then crisp #ffd21f fill
   ctx.shadowBlur = 0;
+  ctx.lineWidth = 1.5;
+  ctx.strokeStyle = "rgba(40, 16, 0, 0.75)";
+  ctx.strokeText(mantraText, startX, centerY);
+  ctx.fillStyle = textColor;
   ctx.fillText(mantraText, startX, centerY);
 
-  const lotusX = startX + textW + gap;
-  drawLotusIcon(ctx, lotusX, texHeight * 0.5, lotusSize, grad);
+  drawLotusIcon(ctx, lotusX, texHeight * 0.5, lotusSize, textColor);
   ctx.restore();
 
   const texture = new THREE.CanvasTexture(canvas);

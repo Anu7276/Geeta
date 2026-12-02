@@ -84,7 +84,9 @@ export function playIntro(rootEl = document.body, { onComplete } = {}) {
     });
 
     function startIntroAnimation(ribbonModule) {
-      // 5.1 Setup: Lock body scroll and hide real cursor
+      // 5.1 Setup: Lock html + body scroll and hide real cursor
+      const prevHtmlOverflow = document.documentElement.style.overflow;
+      document.documentElement.style.overflow = "hidden";
       document.body.classList.add("intro-active");
 
       // Create full-screen fixed overlay
@@ -169,7 +171,7 @@ export function playIntro(rootEl = document.body, { onComplete } = {}) {
       if (ribbonModule && typeof ribbonModule.createRibbon === "function") {
         try {
           const candidate = ribbonModule.createRibbon({ stage });
-          if (candidate && candidate.backCanvas && candidate.frontCanvas) {
+          if (candidate && candidate.backCanvas) {
             ribbon = candidate;
           }
         } catch (err) {
@@ -397,6 +399,7 @@ export function playIntro(rootEl = document.body, { onComplete } = {}) {
           overlay.parentNode.removeChild(overlay);
         }
         document.body.classList.remove("intro-active");
+        document.documentElement.style.overflow = prevHtmlOverflow;
         document.documentElement.classList.remove("intro-pending");
 
         if (typeof onComplete === "function") {
@@ -508,15 +511,29 @@ export function playIntro(rootEl = document.body, { onComplete } = {}) {
 
         if (ribbon) {
           exitTimeline.call(() => ribbon.setIdle(false), null, "exit");
+          const glowState = { g: 1 };
           exitTimeline.to(
-            [ribbon.backCanvas, ribbon.frontCanvas],
+            glowState,
             {
-              opacity: 0,
-              duration: CONFIG.exitSec * CONFIG.ribbonFadeOutFrac,
+              g: 0,
+              duration: 0.25,
               ease: "power1.out",
+              onUpdate: () => ribbon.setExitGlow?.(glowState.g),
             },
             "exit"
           );
+          const canvases = [ribbon.backCanvas, ribbon.frontCanvas].filter(Boolean);
+          if (canvases.length) {
+            exitTimeline.to(
+              canvases,
+              {
+                opacity: 0,
+                duration: 0.35,
+                ease: "power1.out",
+              },
+              "exit+=0.25"
+            );
+          }
         }
 
         // Big text goes dark then fades out
