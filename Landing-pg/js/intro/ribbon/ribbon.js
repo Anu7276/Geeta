@@ -124,10 +124,10 @@ const RIBBON_FRAG = /* glsl */ `
     float spec = exp(-pow((vUv.y - uSpecularV) / 0.055, 2.0)) * uSpecularInt * (specWave + glintBand * 0.8);
     glassCol += vec3(1.0, 0.88, 0.55) * spec;
 
-    // Hot spots where projected width ratio drops below 0.7 (up to 60% white-gold)
-    float hotMask = smoothstep(0.70, 0.38, vProjWidthRatio);
+    // Soft warm sheen on elliptical turns without harsh pinch
+    float hotMask = smoothstep(0.78, 0.52, vProjWidthRatio);
     vec3 whiteGold = vec3(1.0, 0.941, 0.667); // (255, 240, 170)
-    glassCol = mix(glassCol, whiteGold, hotMask * 0.60);
+    glassCol = mix(glassCol, whiteGold, hotMask * 0.35);
 
     // Rim highlight control
     glassCol = mix(glassCol * (0.4 + 0.6 * uEdgeGlowOn), glassCol, smoothstep(0.0, 0.04, dEdge));
@@ -583,7 +583,7 @@ export function createRibbon({ stage, config = {} }) {
 
       const idx = pSampleIdx[i] % nSamples;
       const s = arcLen[idx];
-      if (s > frameInfo.headS) {
+      if (s > frameInfo.headS || s < ribbonGeom.sIn || s > ribbonGeom.sOut) {
         pAlpha[i] = 0;
         continue;
       }
@@ -764,8 +764,8 @@ export function createRibbon({ stage, config = {} }) {
     const parentRect = parent.getBoundingClientRect();
     const stageRect = stage.getBoundingClientRect();
 
-    const width = Math.max(1, parentRect.width || document.documentElement.clientWidth);
-    const height = Math.max(1, parentRect.height || document.documentElement.clientHeight);
+    const width = Math.max(1, document.documentElement.clientWidth || parentRect.width);
+    const height = Math.max(1, document.documentElement.clientHeight || parentRect.height);
 
     const layout = computeLayout(width, height, stageRect, cfg, parentRect);
     currentLayout = layout;
