@@ -61,7 +61,7 @@ export default function ManageHabitsPage() {
             </Link>
             <h1 className="mb-1 mt-2 text-2xl font-bold">Manage habits</h1>
             <p className="mb-4 text-sm text-gray-500">
-                Turn off habits you don't want to track. Your past logs and streaks are kept.
+                Turn off habits you don&apos;t want to track. Your past logs and streaks are kept.
             </p>
 
             {error && <p className="mb-3 text-sm text-red-600">Error: {error}</p>}
