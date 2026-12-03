@@ -12,6 +12,22 @@ function easeInOutQuad(p) {
   return p < 0.5 ? 2 * p * p : 1 - Math.pow(-2 * p + 2, 2) / 2;
 }
 
+// Exact cubic-bezier(0.4, 0, 0.2, 1) easing for foreground dissolve
+function easeStandard(x) {
+  if (x <= 0) return 0;
+  if (x >= 1) return 1;
+  let u = x;
+  for (let i = 0; i < 6; i++) {
+    const inv = 1 - u;
+    const fx = 3 * inv * inv * u * 0.4 + 3 * inv * u * u * 0.2 + u * u * u - x;
+    const dfx = 3 * inv * inv * 0.4 + 6 * inv * u * (0.2 - 0.4) + 3 * u * u * (1 - 0.2);
+    if (Math.abs(dfx) < 1e-6) break;
+    u = Math.min(Math.max(u - fx / dfx, 0), 1);
+  }
+  const inv = 1 - u;
+  return 3 * inv * inv * u * 0.0 + 3 * inv * u * u * 1.0 + u * u * u;
+}
+
 function clamp(val, min, max) {
   return Math.min(Math.max(val, min), max);
 }
@@ -172,7 +188,10 @@ export function playIntro(rootEl = document.body, { onComplete } = {}) {
         try {
           const candidate = ribbonModule.createRibbon({
             stage,
-            config: { spaceEnabled: CONFIG.spaceEnabled },
+            config: {
+              spaceEnabled: CONFIG.spaceEnabled,
+              galaxyEnabled: CONFIG.galaxyEnabled,
+            },
           });
           if (candidate && candidate.backCanvas) {
             ribbon = candidate;
@@ -377,7 +396,9 @@ export function playIntro(rootEl = document.body, { onComplete } = {}) {
 
       let isWritingDone = false;
       let isCleanedUp = false;
+      let isExiting = false;
       let exitTimeline = null;
+      let galaxyTimeline = null;
 
       function finish() {
         if (isCleanedUp) return;
@@ -385,6 +406,7 @@ export function playIntro(rootEl = document.body, { onComplete } = {}) {
 
         if (writingTween) writingTween.kill();
         if (exitTimeline) exitTimeline.kill();
+        if (galaxyTimeline) galaxyTimeline.kill();
 
         if (ribbon) {
           try {
@@ -495,10 +517,72 @@ export function playIntro(rootEl = document.body, { onComplete } = {}) {
           exitTimeline.call(() => ribbon.setIdle(true), null, ribbonEnd);
         }
 
-        // Hold before exit (ribbonHoldSec when ribbon is active, otherwise holdSec)
+        // Hold before dissolve/exit
         const exitStartTime = ribbon
           ? Math.max(fluteLandedTime, ribbonEnd) + CONFIG.ribbonHoldSec
           : fluteLandedTime + CONFIG.holdSec;
+
+        if (CONFIG.galaxyEnabled && ribbon) {
+          // Stage 2: Foreground dissolve (2.5s, cubic-bezier(0.4, 0, 0.2, 1))
+          // Base space starfield & nebula stay at 100% opacity
+          exitTimeline.eventCallback("onComplete", null);
+          exitTimeline.addLabel("dissolve", exitStartTime);
+          exitTimeline.call(() => ribbon.setIdle(false), null, "dissolve");
+
+          const fgState = { op: 1 };
+          exitTimeline.to(
+            stage,
+            {
+              opacity: 0,
+              y: CONFIG.fgDissolveLiftPx,
+              filter: `blur(${CONFIG.fgDissolveBlurPx}px)`,
+              duration: CONFIG.fgDissolveSec,
+              ease: easeStandard,
+            },
+            "dissolve"
+          );
+
+          exitTimeline.to(
+            fgState,
+            {
+              op: 0,
+              duration: CONFIG.fgDissolveSec,
+              ease: easeStandard,
+              onUpdate: () => ribbon.setForegroundOpacity?.(fgState.op),
+              onComplete: () => {
+                // Stage 3 starts ONLY after foreground opacity has reached exactly 0
+                stage.style.pointerEvents = "none";
+                const G = { reveal: 0, form: 0 };
+                galaxyTimeline = gsap.timeline();
+                galaxyTimeline
+                  .to(
+                    G,
+                    {
+                      reveal: 1,
+                      duration: CONFIG.galaxyRevealSec,
+                      ease: "power2.out",
+                      onUpdate: () => ribbon.setGalaxyState?.(G),
+                    },
+                    0
+                  )
+                  .to(
+                    G,
+                    {
+                      form: 1,
+                      duration: CONFIG.galaxyFormSec,
+                      ease: "power2.inOut",
+                      onUpdate: () => ribbon.setGalaxyState?.(G),
+                    },
+                    0
+                  );
+              },
+            },
+            "dissolve"
+          );
+
+          return exitTimeline;
+        }
+
         exitTimeline.addLabel("exit", exitStartTime);
 
         // TODO(zoom): the zoom-forward transition will be inserted here later. Do not implement.
@@ -588,8 +672,40 @@ export function playIntro(rootEl = document.body, { onComplete } = {}) {
         },
       });
 
+      function runExitTransition() {
+        if (isExiting || isCleanedUp) {
+          finish();
+          return;
+        }
+        isExiting = true;
+        if (writingTween) writingTween.kill();
+        if (exitTimeline) exitTimeline.kill();
+        if (galaxyTimeline) galaxyTimeline.kill();
+
+        const tl = gsap.timeline({ onComplete: finish });
+        tl.to(overlay, { backgroundColor: "#f3f3f3", duration: CONFIG.exitSec, ease: "power2.inOut" }, 0);
+        tl.to(stage, { opacity: 0, duration: CONFIG.exitSec * 0.5, ease: "power1.out" }, 0);
+        if (ribbon) {
+          ribbon.setIdle(false);
+          const glowState = { g: 1 };
+          tl.to(glowState, { g: 0, duration: 0.25, ease: "power1.out", onUpdate: () => ribbon.setExitGlow?.(glowState.g) }, 0);
+          const canvases = [ribbon.backCanvas, ribbon.frontCanvas].filter(Boolean);
+          if (canvases.length) {
+            tl.to(canvases, { opacity: 0, duration: 0.35, ease: "power1.out" }, 0.25);
+          }
+        }
+      }
+
       // Esc or click skip handler
       function handleSkip() {
+        if (CONFIG.galaxyEnabled && ribbon) {
+          if (isExiting) {
+            finish();
+            return;
+          }
+          runExitTransition();
+          return;
+        }
         if (!isWritingDone) {
           writingTween.kill();
           state.t = T;

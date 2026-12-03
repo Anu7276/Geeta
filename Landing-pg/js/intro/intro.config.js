@@ -33,4 +33,11 @@ export const CONFIG = {
   spaceEnabled: true,
   spaceRevealSec: 2.2,
   spaceRevealEase: "power2.out",
+
+  galaxyEnabled: true,
+  fgDissolveSec: 2.5,
+  fgDissolveLiftPx: -10,
+  fgDissolveBlurPx: 4,
+  galaxyRevealSec: 1.5,
+  galaxyFormSec: 3.6,
 };

@@ -3,6 +3,7 @@ import { RIBBON_CONFIG } from "./ribbon.config.js";
 import { RibbonGeometry, computeLayout } from "./ribbon.geometry.js";
 import { createRibbonTexture } from "./ribbon.texture.js";
 import { createSpaceBackground } from "../space/space.js";
+import { createGalaxyLayer } from "../space/galaxy.js";
 
 const DEG2RAD = Math.PI / 180;
 
@@ -63,6 +64,7 @@ const RIBBON_FRAG = /* glsl */ `
   uniform float uEdgeGlowOn;
   uniform float uTipGlowOn;
   uniform float uGlowFade;
+  uniform float uFgOpacity;
   uniform vec3 uDebugTint;
   uniform float uDebugMix;
   uniform float uLaneDebug;
@@ -170,7 +172,7 @@ const RIBBON_FRAG = /* glsl */ `
     }
 
     rgb = min(rgb, vec3(1.15));
-    a *= seamFactor;
+    a *= seamFactor * uFgOpacity;
     gl_FragColor = vec4(rgb * a, a);
   }
 `;
@@ -205,6 +207,7 @@ const HALO_FRAG = /* glsl */ `
   uniform float uHaloWidthMult;
   uniform float uHaloFalloffWidth;
   uniform float uGlowFade;
+  uniform float uFgOpacity;
 
   varying vec2 vUv;
   varying float vWorldZ;
@@ -230,7 +233,7 @@ const HALO_FRAG = /* glsl */ `
     float tipFade = smoothstep(0.0, 12.0, uHeadS - vArc);
     float glowNorm = smoothstep(0.25, 0.7, vProjWidthRatio);
 
-    float intensity = falloff * uHaloOpacity * uHaloBoost * seamFactor * tipFade * glowNorm * uGlowFade;
+    float intensity = falloff * uHaloOpacity * uHaloBoost * seamFactor * tipFade * glowNorm * uGlowFade * uFgOpacity;
     vec3 haloRgb = vec3(1.0, 0.549, 0.0) * intensity; // (255, 140, 0)
     gl_FragColor = vec4(haloRgb, 0.0);
   }
@@ -256,18 +259,19 @@ const PARTICLE_VERT = /* glsl */ `
 const PARTICLE_FRAG = /* glsl */ `
   uniform float uSide;
   uniform float uZSoftWidth;
+  uniform float uFgOpacity;
   varying float vAlpha;
   varying float vWorldZ;
 
   void main() {
-    if (vAlpha <= 0.005) discard;
+    if (vAlpha <= 0.005 || uFgOpacity <= 0.002) discard;
     if (uSide < -0.5 && vWorldZ > uZSoftWidth) discard;
     if (uSide > 0.5 && vWorldZ < -uZSoftWidth) discard;
 
     vec2 c = gl_PointCoord - 0.5;
     float r2 = dot(c, c) * 4.0;
     if (r2 > 1.0) discard;
-    float glow = exp(-r2 * 3.0) * vAlpha;
+    float glow = exp(-r2 * 3.0) * vAlpha * uFgOpacity;
     vec3 rgb = vec3(1.0, 0.90, 0.58) * glow;
     gl_FragColor = vec4(rgb, 0.0);
   }
@@ -315,6 +319,7 @@ function createRibbonMaterial(cfg, sideSign) {
       uEdgeGlowOn: { value: 1.0 },
       uTipGlowOn: { value: 1.0 },
       uGlowFade: { value: 1.0 },
+      uFgOpacity: { value: 1.0 },
       uDebugTint: { value: new THREE.Color(sideSign > 0.5 ? 0xef4444 : 0x3b82f6) },
       uDebugMix: { value: 0 },
       uLaneDebug: { value: 0 },
@@ -343,6 +348,7 @@ function createHaloMaterial(cfg, sideSign) {
       uHaloBoost: { value: 1.0 },
       uHaloFalloffWidth: { value: cfg.haloFalloffWidth },
       uGlowFade: { value: 1.0 },
+      uFgOpacity: { value: 1.0 },
     },
   });
 }
@@ -476,7 +482,7 @@ export function createRibbon({ stage, config = {} }) {
     transparent: true,
     depthWrite: false,
     premultipliedAlpha: true,
-    uniforms: { uSide: { value: backSideFlag }, uZSoftWidth: { value: cfg.zSoftWidth }, uPixelRatio: { value: 1 } },
+    uniforms: { uSide: { value: backSideFlag }, uZSoftWidth: { value: cfg.zSoftWidth }, uPixelRatio: { value: 1 }, uFgOpacity: { value: 1.0 } },
   });
   const backPoints = new THREE.Points(pGeom, backParticleMat);
   backPoints.frustumCulled = false;
@@ -507,8 +513,15 @@ export function createRibbon({ stage, config = {} }) {
     backScene.add(space.group);
   }
 
+  const galaxy = cfg.galaxyEnabled ? createGalaxyLayer() : null;
+  if (galaxy) {
+    backScene.add(galaxy.group);
+  }
+
   const animState = { head: 0, settle: 0, glint: 0 };
   let spaceRevealVal = 0;
+  let galaxyRevealVal = 0;
+  let fgOpacityVal = 1.0;
   let idleEnabled = false;
   let idleTime = 0;
   let totalTime = 0;
@@ -552,6 +565,9 @@ export function createRibbon({ stage, config = {} }) {
 
     if (space) {
       space.setQualityTier(tier);
+    }
+    if (galaxy) {
+      galaxy.setQualityTier(tier);
     }
 
     if (currentLayout) {
@@ -668,6 +684,9 @@ export function createRibbon({ stage, config = {} }) {
     if (space) {
       space.update(dt, exitGlowFade);
     }
+    if (galaxy) {
+      galaxy.update(dt);
+    }
 
     backRenderer.render(backScene, camera);
     if (frontRenderer && frontScene) {
@@ -709,9 +728,10 @@ export function createRibbon({ stage, config = {} }) {
     lastTickTime = now;
     totalTime += dt;
 
-    const marqueeActive = isMarqueeActive();
+    const marqueeActive = isMarqueeActive() && fgOpacityVal > 0.002;
     const spaceActive = Boolean(space && spaceRevealVal > 0.001);
-    const continuous = marqueeActive || spaceActive || (idleEnabled && qualityTier !== "low");
+    const galaxyActive = Boolean(galaxy && galaxyRevealVal > 0.001);
+    const continuous = marqueeActive || spaceActive || galaxyActive || (idleEnabled && qualityTier !== "low");
 
     if (continuous) {
       if (qualityTier === "low") {
@@ -815,6 +835,9 @@ export function createRibbon({ stage, config = {} }) {
     if (space) {
       space.resize(width, height, baseCamDist, cfg.fovDeg, currentDpr);
     }
+    if (galaxy) {
+      galaxy.resize(width, height, baseCamDist, cfg.fovDeg, currentDpr);
+    }
 
     const dx = stageRect.left + stageRect.width * 0.5 - (parentRect.left + width * 0.5);
     const dy = stageRect.top + stageRect.height * 0.5 - (parentRect.top + height * 0.5);
@@ -841,7 +864,7 @@ export function createRibbon({ stage, config = {} }) {
   resizeObserver.observe(stage);
 
   function onVisibilityChange() {
-    if (!document.hidden && (idleEnabled || isMarqueeActive() || (space && spaceRevealVal > 0.001) || needsRender)) {
+    if (!document.hidden && (idleEnabled || isMarqueeActive() || (space && spaceRevealVal > 0.001) || (galaxy && galaxyRevealVal > 0.001) || needsRender)) {
       lastTickTime = performance.now();
       lastLowRenderTime = performance.now();
       attachTicker();
@@ -959,6 +982,29 @@ export function createRibbon({ stage, config = {} }) {
       requestRender();
     },
 
+    setForegroundOpacity(v) {
+      fgOpacityVal = clamp(v, 0, 1);
+      for (let i = 0; i < ribbonMaterials.length; i++) {
+        ribbonMaterials[i].uniforms.uFgOpacity.value = fgOpacityVal;
+      }
+      for (let i = 0; i < haloMaterials.length; i++) {
+        haloMaterials[i].uniforms.uFgOpacity.value = fgOpacityVal;
+      }
+      backParticleMat.uniforms.uFgOpacity.value = fgOpacityVal;
+      if (frontParticleMat && frontParticleMat.uniforms.uFgOpacity) {
+        frontParticleMat.uniforms.uFgOpacity.value = fgOpacityVal;
+      }
+      requestRender();
+    },
+
+    setGalaxyState({ reveal, form } = {}) {
+      if (reveal !== undefined) galaxyRevealVal = clamp(reveal, 0, 1);
+      if (galaxy) {
+        galaxy.setState({ reveal, form });
+      }
+      requestRender();
+    },
+
     getLayout() {
       return {
         ...currentLayout,
@@ -998,6 +1044,7 @@ export function createRibbon({ stage, config = {} }) {
       ribbonGeom.dispose();
       pGeom.dispose();
       if (space) space.dispose();
+      if (galaxy) galaxy.dispose();
       for (let i = 0; i < ribbonMaterials.length; i++) ribbonMaterials[i].dispose();
       for (let i = 0; i < haloMaterials.length; i++) haloMaterials[i].dispose();
       backParticleMat.dispose();
