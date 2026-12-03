@@ -1,5 +1,7 @@
 'use client';
 
+import { useState } from 'react';
+
 export type Habit = {
     id: string;
     name: string;
@@ -13,11 +15,57 @@ export type Habit = {
 type Props = {
     habit: Habit;
     value: number;
+    streak: number;
     onChange: (value: number) => void;
 };
 
-export default function HabitCard({ habit, value, onChange }: Props) {
-    const pct = Math.min(100, Math.round((value / habit.target) * 100));
+function NumberInput({
+    value,
+    step,
+    placeholder,
+    onChange,
+}: {
+    value: number;
+    step: number;
+    placeholder: string;
+    onChange: (value: number) => void;
+}) {
+    const [draft, setDraft] = useState(String(value));
+    const [prevValue, setPrevValue] = useState(value);
+
+    if (prevValue !== value) {
+        setPrevValue(value);
+        setDraft(String(value));
+    }
+
+    function commit() {
+        const parsed = Number(draft);
+        const next = Number.isFinite(parsed) ? Math.max(0, parsed) : 0;
+        setDraft(String(next));
+        if (next !== value) {
+            onChange(next);
+        }
+    }
+
+    return (
+        <input
+            type="number"
+            min={0}
+            step={step}
+            value={draft}
+            onChange={(e) => setDraft(e.target.value)}
+            onBlur={commit}
+            onKeyDown={(e) => {
+                if (e.key === 'Enter') commit();
+            }}
+            className="w-28 rounded-lg border px-2 py-1"
+            placeholder={placeholder}
+        />
+    );
+}
+
+export default function HabitCard({ habit, value, streak, onChange }: Props) {
+    const pct = habit.target > 0 ? Math.min(100, Math.round((value / habit.target) * 100)) : 0;
     const done = value >= habit.target;
 
     return (
@@ -38,6 +86,10 @@ export default function HabitCard({ habit, value, onChange }: Props) {
                     className="h-2 rounded-full"
                     style={{ width: `${pct}%`, backgroundColor: habit.color ?? '#3b82f6' }}
                 />
+            </div>
+
+            <div className="mt-2 text-xs text-gray-500">
+                {streak > 0 ? `🔥 ${streak}-day streak` : 'Start your streak today'}
             </div>
 
             <div className="mt-3">
@@ -68,15 +120,11 @@ export default function HabitCard({ habit, value, onChange }: Props) {
                 )}
 
                 {(habit.type === 'duration' || habit.type === 'hours') && (
-                    <input
-                        type="number"
-                        min={0}
+                    <NumberInput
+                        value={value}
                         step={habit.type === 'hours' ? 0.5 : 5}
-                        defaultValue={value}
-                        key={value}
-                        onBlur={(e) => onChange(Number(e.target.value) || 0)}
-                        className="w-28 rounded-lg border px-2 py-1"
                         placeholder={habit.unit ?? ''}
+                        onChange={onChange}
                     />
                 )}
             </div>
