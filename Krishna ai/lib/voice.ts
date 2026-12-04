@@ -70,11 +70,11 @@ export function extractStreamingChunks(
 
     if (termMatch && termMatch.index !== undefined) {
       const endIdx = termMatch.index + 1;
-      // If first chunk is > 120 chars before terminator, split at comma or em-dash after ~60 chars
-      if (first && endIdx > 120) {
-        const commaMatch = /[,—]/.exec(slice.slice(55, endIdx));
+      // If first chunk is > 100 chars before terminator, split at comma or em-dash after ~45 chars
+      if (first && endIdx > 100) {
+        const commaMatch = /[,—]/.exec(slice.slice(45, endIdx));
         if (commaMatch && commaMatch.index !== undefined) {
-          const splitEnd = 55 + commaMatch.index + 1;
+          const splitEnd = 45 + commaMatch.index + 1;
           const cleaned = cleanSpeechChunk(slice.slice(0, splitEnd));
           if (cleaned.length > 1) chunks.push(cleaned);
           cursor += splitEnd;
@@ -90,11 +90,11 @@ export function extractStreamingChunks(
       continue;
     }
 
-    // No terminator yet: if this is the very first chunk and > 120 chars, split early on comma/em-dash
-    if (first && slice.length > 120) {
-      const commaMatch = /[,—]/.exec(slice.slice(55));
+    // No terminator yet: if this is the very first chunk and > 100 chars, split early on comma/em-dash
+    if (first && slice.length > 100) {
+      const commaMatch = /[,—]/.exec(slice.slice(45));
       if (commaMatch && commaMatch.index !== undefined) {
-        const splitEnd = 55 + commaMatch.index + 1;
+        const splitEnd = 45 + commaMatch.index + 1;
         const cleaned = cleanSpeechChunk(slice.slice(0, splitEnd));
         if (cleaned.length > 1) chunks.push(cleaned);
         cursor += splitEnd;
@@ -462,6 +462,14 @@ export function useVoice(): VoiceProvider {
           const decoded = await ctx.decodeAudioData(result.buf);
           if (sessionIdRef.current !== sessionId || cancelledVoiceRef.current) {
             break;
+          }
+
+          if (cursorIdx > 0) {
+            // Brief 80ms pause between sentences so speech does not sound clipped
+            await new Promise((r) => setTimeout(r, 80));
+            if (sessionIdRef.current !== sessionId || cancelledVoiceRef.current) {
+              break;
+            }
           }
 
           if (cursorIdx === 0) {

@@ -12,6 +12,7 @@ import {
   extractVerseKeysFromText,
 } from "@/lib/outputSanitizer";
 import { determinePhase } from "@/lib/phase";
+import { warmEdgeTts } from "@/lib/tts";
 import {
   createKrishnaStream,
   getGeminiModel,
@@ -215,6 +216,7 @@ function jsonError(error: string, status: number): Response {
 }
 
 export async function POST(req: Request): Promise<Response> {
+  void warmEdgeTts();
   const clientIp = getClientIp(req);
   if (isRateLimited(clientIp)) {
     return jsonError("Too many requests. Please try again in a minute.", 429);

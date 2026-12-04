@@ -11,6 +11,42 @@ export const EDGE_TTS_VOICES = {
   hi: "hi-IN-MadhurNeural",
 } as const;
 
+export interface PronunciationRule {
+  pattern: RegExp;
+  replacement: string;
+  languages?: ReadonlyArray<"en" | "hi">;
+}
+
+/**
+ * Easy-to-extend pronunciation replacement list for Edge TTS.
+ * Add entries here as `{ pattern: /\bword\b/gi, replacement: "phonetic", languages: ["en"] }`.
+ */
+export const EDGE_PRONUNCIATION_MAP: PronunciationRule[] = [
+  { pattern: /\bArjuna\b/gi, replacement: "Arjun", languages: ["en"] },
+  { pattern: /\bKrishna\b/gi, replacement: "Krishnuh", languages: ["en"] },
+  { pattern: /\bGita\b/gi, replacement: "Geeta", languages: ["en"] },
+  { pattern: /\bdharma\b/gi, replacement: "dharm", languages: ["en"] },
+  { pattern: /Tele[-‑\s]?MANAS/gi, replacement: "Tele Manas" },
+  { pattern: /टेलि[-‑\s]?मानस/g, replacement: "टेली मानस", languages: ["hi"] },
+];
+
+export function applyPronunciationMap(text: string, language: "en" | "hi"): string {
+  let out = text;
+  for (const rule of EDGE_PRONUNCIATION_MAP) {
+    if (rule.languages && !rule.languages.includes(language)) {
+      continue;
+    }
+    out = out.replace(rule.pattern, rule.replacement);
+  }
+  // Read multi-digit helpline numbers (e.g. 14416, 1-800-891-4416) digit by digit
+  out = out.replace(/\b\d(?:[\d-‑]{2,}\d)\b/g, (num) =>
+    num.replace(/[-‑]/g, "").split("").join(" ")
+  );
+  // Ensure natural pause after Hindi danda "।"
+  out = out.replace(/।(?!\s|$)/g, "। ");
+  return out;
+}
+
 export const GEMINI_TTS_MODEL =
   process.env.GEMINI_TTS_MODEL?.trim() || "gemini-2.5-flash-preview-tts";
 export const GEMINI_TTS_VOICE =
@@ -96,11 +132,12 @@ function recordProviderFailure(provider: TtsProviderName, error: unknown): void 
   }
 }
 
-async function synthesizeWithEdge(
+async function synthesizeWithEdgeOnce(
   text: string,
   language: "en" | "hi"
 ): Promise<CachedAudio> {
   const voice = EDGE_TTS_VOICES[language];
+  const preparedText = applyPronunciationMap(text, language);
   const tts = new MsEdgeTTS({
     connectionTimeoutMs: TTS_TIMEOUT_MS,
     synthesisTimeoutMs: TTS_TIMEOUT_MS,
@@ -108,7 +145,7 @@ async function synthesizeWithEdge(
 
   try {
     await tts.setMetadata(voice, OUTPUT_FORMAT.AUDIO_24KHZ_48KBITRATE_MONO_MP3);
-    const { audioStream } = tts.toStream(text, { rate: "-5%" });
+    const { audioStream } = tts.toStream(preparedText, { rate: "-5%" });
 
     const buffer = await new Promise<Buffer>((resolve, reject) => {
       const chunks: Buffer[] = [];
@@ -141,6 +178,54 @@ async function synthesizeWithEdge(
       // Ignore close errors
     }
   }
+}
+
+async function synthesizeWithEdge(
+  text: string,
+  language: "en" | "hi"
+): Promise<CachedAudio> {
+  try {
+    return await synthesizeWithEdgeOnce(text, language);
+  } catch {
+    // Retry once if the WebSocket handshake or stream failed
+    return await synthesizeWithEdgeOnce(text, language);
+  }
+}
+
+let edgeWarmPromise: Promise<void> | null = null;
+
+/**
+ * Warms Edge TTS connections for both voices without ever throwing or triggering the circuit breaker.
+ */
+export function warmEdgeTts(): Promise<void> {
+  if (getConfiguredTtsProvider() !== "edge") {
+    return Promise.resolve();
+  }
+  if (edgeWarmPromise) {
+    return edgeWarmPromise;
+  }
+
+  edgeWarmPromise = (async () => {
+    try {
+      await Promise.allSettled([
+        synthesizeWithEdgeOnce("hi", "en"),
+        synthesizeWithEdgeOnce("नमस्ते", "hi"),
+      ]);
+      console.info("[tts] Edge TTS warm-up completed for en & hi voices.");
+    } catch {
+      // Warm-up failure must never crash or open the circuit breaker
+    }
+  })();
+
+  return edgeWarmPromise;
+}
+
+if (
+  typeof process !== "undefined" &&
+  process.env.NEXT_PHASE !== "phase-production-build" &&
+  getConfiguredTtsProvider() === "edge"
+) {
+  void warmEdgeTts();
 }
 
 function pcmToWav(

@@ -10,6 +10,9 @@ export interface KnowledgeVerse {
   text_ok: boolean;
   meaning_ready: boolean;
   meaning_reviewed: boolean;
+  speaker?: "krishna" | "arjuna" | "sanjaya";
+  usage_note?: string;
+  excluded_reason?: string;
   themes: string[];
   situations: string[];
   meaning_en: string | null;
@@ -209,7 +212,7 @@ export function getMeaningReadyVerseKeys(): Set<string> {
   const store = loadStore();
   const keys = new Set<string>();
   for (const v of store.verses) {
-    if (v.meaning_ready) {
+    if (v.meaning_ready && v.meaning_reviewed && !v.excluded_reason) {
       keys.add(`${v.chapter}:${v.verse}`);
     }
   }
@@ -328,12 +331,13 @@ export function retrieveKnowledge(
       ? scoredSituations[0].sit
       : store.situations[0] ?? null;
 
-  // Pick top 2 verses (meaning_ready && meaning_reviewed ONLY), excluding already-cited verses
+  // Pick top 2 verses (meaning_ready && meaning_reviewed && not excluded ONLY), excluding already-cited verses
   const excluded = options?.excludeVerseKeys;
   const eligibleVerses = store.verses.filter(
     (v) =>
       v.meaning_ready &&
       v.meaning_reviewed &&
+      !v.excluded_reason &&
       (!excluded || !excluded.has(`${v.chapter}:${v.verse}`))
   );
 
@@ -407,7 +411,12 @@ export function retrieveKnowledge(
     const verseLines = topVerses.map((v) => {
       const meaning = language === "hi" ? v.meaning_hi : v.meaning_en;
       const expl = language === "hi" ? v.explanation_hi : v.explanation_en;
-      return `- Gita ${v.chapter}.${v.verse}: ${meaning ?? ""} (${expl ?? ""})`;
+      const speaker = v.speaker ?? "krishna";
+      const hardRule = v.usage_note ? ` | HARD RULE: ${v.usage_note}` : "";
+      const advice = expl
+        ? ` | Advice (practical guidance, NOT part of the Gita verse): ${expl}`
+        : "";
+      return `- Gita ${v.chapter}.${v.verse} [speaker: ${speaker}]: ${meaning ?? ""}${hardRule}${advice}`;
     });
     parts.push(`VERIFIED VERSES (cite ONLY from this list):\n${verseLines.join("\n")}`);
   }

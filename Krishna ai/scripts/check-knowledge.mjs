@@ -71,6 +71,16 @@ if (!Array.isArray(verses)) {
       errors.push(`verses[${key}] still has deprecated "verified" field`);
     }
 
+    if (v.meaning_reviewed && (!v.meaning_ready || v.excluded_reason)) {
+      errors.push(`verses[${key}] cannot have meaning_reviewed=true when unready or excluded`);
+    }
+    if (v.excluded_reason && (v.meaning_ready || v.meaning_reviewed)) {
+      errors.push(`verses[${key}] has excluded_reason so meaning_ready and meaning_reviewed must be false`);
+    }
+    if (!["krishna", "arjuna", "sanjaya"].includes(v.speaker)) {
+      errors.push(`verses[${key}] missing valid speaker field`);
+    }
+
     if (v.meaning_ready) {
       meaningReadyCount += 1;
       if (v.meaning_reviewed) meaningReviewedCount += 1;
@@ -95,8 +105,15 @@ if (!Array.isArray(verses)) {
     }
   }
 
+  const retrievable = verses.filter(
+    (v) => v.meaning_ready && v.meaning_reviewed && !v.excluded_reason
+  );
+  if (retrievable.some((v) => !v.meaning_reviewed || Boolean(v.excluded_reason))) {
+    errors.push("Retrieval filter would include unreviewed or excluded verses");
+  }
+
   console.log(
-    `[check-knowledge] verses.json: ${verses.length} total, ${meaningReadyCount} meaning_ready, ${meaningReviewedCount} meaning_reviewed`
+    `[check-knowledge] verses.json: ${verses.length} total, ${meaningReadyCount} meaning_ready, ${meaningReviewedCount} meaning_reviewed, ${retrievable.length} retrievable`
   );
 }
 

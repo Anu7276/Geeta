@@ -219,6 +219,7 @@ export default function ChatInterface() {
         const storedSpeak = localStorage.getItem(STORAGE_KEYS.speakReplies);
         if (storedSpeak === "true") {
           setSpeakReplies(true);
+          void fetch("/api/tts-warm", { method: "POST" }).catch(() => {});
         }
 
         const rawProfile = localStorage.getItem(STORAGE_KEYS.profile);
@@ -320,6 +321,7 @@ export default function ChatInterface() {
         voice.stop();
       } else {
         voice.clearUnavailable();
+        void fetch("/api/tts-warm", { method: "POST" }).catch(() => {});
       }
       try {
         localStorage.setItem(STORAGE_KEYS.speakReplies, String(next));
