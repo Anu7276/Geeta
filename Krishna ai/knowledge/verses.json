@@ -926,7 +926,8 @@
       "grief",
       "attachment",
       "death",
-      "relationships"
+      "relationships",
+      "heartbreak"
     ],
     "situations": [
       "breakup",
@@ -1085,7 +1086,8 @@
     "themes": [
       "attachment",
       "grief",
-      "death"
+      "death",
+      "heartbreak"
     ],
     "situations": [
       "breakup",
@@ -1922,7 +1924,8 @@
     "themes": [
       "ego",
       "attachment",
-      "relationships"
+      "relationships",
+      "heartbreak"
     ],
     "situations": [
       "breakup",
@@ -4259,7 +4262,8 @@
     "themes": [
       "relationships",
       "patience",
-      "grief"
+      "grief",
+      "heartbreak"
     ],
     "situations": [
       "loneliness",

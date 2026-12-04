@@ -1,0 +1,58 @@
+# Verses Pending Review
+
+Total pending review: **53** verses (`meaning_ready: true`, `meaning_reviewed: false`).
+Retrieval skips all unreviewed verses until `"meaning_reviewed": true` is set in `knowledge/verses.json`.
+
+- [ ] **1.28** (fear, anxiety, relationships) — Seeing loved ones arrayed on the battlefield, Arjuna feels his limbs weaken and his mouth go dry.
+- [ ] **1.31** (overthinking, doubt, anxiety) — Arjuna says he cannot steady himself, his mind spins, and he sees no good in fighting.
+- [ ] **2.11** (grief, ego, doubt) — Krishna gently tells Arjuna he is grieving over what does not merit grief while speaking wise-sounding excuses.
+- [ ] **2.13** (grief, attachment, death, relationships, heartbreak) — Just as a person passes through childhood, youth, and old age, change is built into life itself.
+- [ ] **2.20** (death, grief, fear) — The deeper self is never born and never dies; it outlasts every outer loss.
+- [ ] **2.22** (attachment, grief, death, heartbreak) — Just as one sets aside worn-out clothes for new ones, life moves out of old forms into fresh chapters.
+- [ ] **2.27** (death, grief, patience) — Whatever is born will one day end, so do not let inevitable change paralyze your present.
+- [ ] **2.31** (duty, fear, motivation) — Looking at your own duty, do not tremble; nothing is more honorable than facing your rightful challenge.
+- [ ] **2.41** (focus, doubt, overthinking) — A resolute mind has one clear aim, while an indecisive mind branches endlessly in every direction.
+- [ ] **2.64** (attachment, anger, patience) — One who moves among worldly things without being ruled by craving or hatred finds deep inner peace.
+- [ ] **2.71** (ego, attachment, relationships, heartbreak) — Peace belongs to the person who lets go of grasping, ego, and 'me and mine' possessiveness.
+- [ ] **3.17** (comparison, ego, patience) — One who finds contentment within themselves no longer depends on constant external applause.
+- [ ] **3.27** (ego, overthinking, anxiety) — Nature's forces carry out every action, yet ego fools a person into thinking 'I alone control everything.'
+- [ ] **3.30** (duty, anxiety, fear) — Offer every action sincerely without feverish anxiety or selfish possessiveness, and step forward calmly.
+- [ ] **3.37** (anger, attachment, discipline) — Unchecked craving and anger are the real inner enemies that cloud wisdom.
+- [ ] **4.7** (duty, motivation, patience) — Whenever rightness weakens and disorder rises, renewal steps forward to restore balance.
+- [ ] **4.8** (duty, relationships, patience) — Rightness is protected and destructive patterns are corrected when integrity is upheld.
+- [ ] **4.11** (doubt, motivation, comparison) — In whatever sincere way people approach truth, they are met with grace along that very path.
+- [ ] **4.38** (focus, doubt, motivation) — Nothing purifies and clarifies life like steady, honest understanding earned through practice.
+- [ ] **4.40** (doubt, overthinking, anxiety) — A person consumed by chronic doubt finds no peace in this life or the next.
+- [ ] **5.10** (attachment, relationships, patience) — One who acts sincerely without clinging remains untouched by stain, like a lotus leaf in water.
+- [ ] **5.18** (comparison, ego, relationships) — A wise person looks upon everyone with equal respect and fairness, beyond surface labels.
+- [ ] **5.21** (attachment, focus, patience) — Lasting joy does not come from chasing fleeting outer highs; it grows from quiet inner steadiness.
+- [ ] **5.23** (anger, discipline, patience) — Strength belongs to one who can bear the surge of desire and anger before reacting.
+- [ ] **6.16** (discipline, laziness, patience) — Steadiness does not belong to one who goes to extremes—neither overindulgence nor harsh deprivation.
+- [ ] **6.29** (relationships, patience, grief, heartbreak) — A balanced heart sees connectedness everywhere and no longer feels cut off from life.
+- [ ] **6.32** (relationships, anger, patience) — True empathy feels others' joy and pain as kin to one's own.
+- [ ] **7.7** (doubt, grief, patience) — Everything is held together like pearls on a single unseen thread.
+- [ ] **7.14** (discipline, attachment, laziness) — Mental confusion and habits feel overpowering, yet sincere surrender and clarity help you cross beyond them.
+- [ ] **7.19** (patience, failure, comparison) — Deep understanding grows slowly over time; rare is the person who sees the whole picture.
+- [ ] **8.6** (focus, overthinking, discipline) — Whatever state of mind you repeatedly feed becomes the direction your life naturally takes.
+- [ ] **8.7** (duty, focus, fear) — Keep your center steady and do the work in front of you with undivided heart.
+- [ ] **8.14** (discipline, motivation, patience) — Steady, unhurried daily remembrance makes clarity easy to reach.
+- [ ] **9.22** (fear, anxiety, patience) — When your attention is steady and sincere, what you truly need is cared for and protected.
+- [ ] **9.26** (motivation, comparison, ego) — Even the simplest offering—a leaf, a flower, water—counts deeply when given with genuine love.
+- [ ] **9.30** (failure, grief, motivation) — Even someone who has stumbled badly can turn around cleanly the moment they choose honesty.
+- [ ] **9.32** (comparison, doubt, motivation) — No background, label, or past limits anyone who sincerely seeks the right path.
+- [ ] **10.8** (ego, comparison, patience) — Recognizing the deeper source of life fills the heart with quiet steadiness and gratitude.
+- [ ] **10.10** (doubt, focus, motivation) — To those who stay sincere and steady, clarity of understanding is given along the way.
+- [ ] **10.41** (ego, comparison) — Every spark of beauty, courage, or excellence in the world reflects something far larger than ego.
+- [ ] **11.32** (grief, death, attachment) — Time moves relentlessly forward, reshaping everything whether we cling or let go.
+- [ ] **11.55** (anger, relationships, patience) — Act with sincerity, keep your priorities clean, and carry no bitterness toward anyone.
+- [ ] **12.15** (anger, patience, relationships) — A grounded person neither agitates others nor gets easily shaken by others' agitation.
+- [ ] **12.18** (ego, comparison, patience) — Meeting praise and blame, friend and critic with balance keeps your character steady.
+- [ ] **13.7** (ego, patience, discipline) — Humility, honesty, patience, non-harm, and steadiness are the real marks of wisdom.
+- [ ] **13.27** (fear, death, relationships) — Seeing the same enduring life in every changing form brings deep clarity and fearlessness.
+- [ ] **14.22** (laziness, overthinking, patience) — Notice moods—restlessness, heaviness, or brightness—as passing guests rather than who you are.
+- [ ] **14.24** (patience, failure, ego) — Staying balanced through comfort and discomfort, praise and insult, frees you from emotional whiplash.
+- [ ] **15.7** (focus, discipline, doubt) — Each living being carries a spark of the eternal, yet often struggles with a restless mind and senses.
+- [ ] **15.15** (focus, doubt, overthinking) — Memory, clarity, and understanding all awaken from within when you seek truth honestly.
+- [ ] **16.21** (anger, ego, attachment) — Craving, anger, and greed are the three gates that quietly wreck peace and judgment.
+- [ ] **17.3** (discipline, motivation, focus) — A person's life quietly takes the shape of what they deeply trust and commit to.
+- [ ] **17.15** (anger, relationships, ego) — Speak words that do not wound, are truthful, gentle, and genuinely helpful.
