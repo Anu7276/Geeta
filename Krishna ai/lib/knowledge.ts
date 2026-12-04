@@ -140,6 +140,7 @@ const SITUATION_HINTS: Record<string, string[]> = {
   procrastination: ["procrastinat", "avoiding", "delay", "taal", "lazy", "आलस्य", "टाल"],
   failure: ["fail", "failed", "rejected", "haar", "फेल", "असफल"],
   low_confidence: ["confidence", "worthless", "not good enough", "insecure", "आत्मविश्वास"],
+  overthinking_loop: ["overthink", "overthinking", "loop", "looping", "replaying", "spiral", "same thought", "zyada soch", "jyada soch", "soch raha", "soch rahi", "ज़्यादा सोच", "बार-बार सोच"],
   grief: ["died", "passed away", "grief", "loss", "शोक", "मृत्यु"]
 };
 
@@ -278,7 +279,7 @@ function estimateTokens(text: string): number {
 export function retrieveKnowledge(
   messages: Array<{ role: "user" | "assistant"; content: string }>,
   language: Language,
-  options?: { recordUsage?: boolean }
+  options?: { recordUsage?: boolean; excludeVerseKeys?: Set<string> }
 ): RetrievalResult {
   const store = loadStore();
   const lastThreeUserMsgs = messages
@@ -327,9 +328,13 @@ export function retrieveKnowledge(
       ? scoredSituations[0].sit
       : store.situations[0] ?? null;
 
-  // Pick top 2 verses (meaning_ready && meaning_reviewed ONLY) with small recency bonus
+  // Pick top 2 verses (meaning_ready && meaning_reviewed ONLY), excluding already-cited verses
+  const excluded = options?.excludeVerseKeys;
   const eligibleVerses = store.verses.filter(
-    (v) => v.meaning_ready && v.meaning_reviewed
+    (v) =>
+      v.meaning_ready &&
+      v.meaning_reviewed &&
+      (!excluded || !excluded.has(`${v.chapter}:${v.verse}`))
   );
 
   const scoredVerses = eligibleVerses.map((v) => {

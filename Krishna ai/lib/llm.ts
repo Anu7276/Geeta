@@ -3,6 +3,8 @@ import Groq from "groq-sdk";
 import { getMeaningReadyVerseKeys } from "./knowledge";
 import type { Language } from "./krishnaPrompt";
 import {
+  hasHeartbreakTemplateLeak,
+  sanitizeBannedWording,
   stripMarkdownFormatting,
   verifyAndCleanVerseCitations,
 } from "./outputSanitizer";
@@ -19,6 +21,8 @@ export interface StreamKrishnaOptions {
   maxTokens?: number;
   temperature?: number;
   allowedVerseKeys?: Set<string>;
+  usedVerseKeys?: Set<string>;
+  rejectHeartbreakLeak?: boolean;
 }
 
 export type ProviderName = "groq" | "gemini";
@@ -377,6 +381,8 @@ export function createKrishnaStream({
   maxTokens = 600,
   temperature = 0.6,
   allowedVerseKeys,
+  usedVerseKeys,
+  rejectHeartbreakLeak = false,
 }: StreamKrishnaOptions): ReadableStream<Uint8Array> {
   const encoder = new TextEncoder();
   const [primary, secondary] = getProviderOrder(language);
@@ -386,6 +392,7 @@ export function createKrishnaStream({
     async start(controller) {
       let emittedAny = false;
       let pendingBuffer = "";
+      let heldOutput = "";
       let languageChecked = false;
       let mismatchDetected = false;
       const citedVersesInReply = new Set<string>();
@@ -402,6 +409,7 @@ export function createKrishnaStream({
           if (isLanguageMismatch(pendingBuffer, language)) {
             mismatchDetected = true;
             pendingBuffer = "";
+            heldOutput = "";
             return;
           }
         }
@@ -410,6 +418,9 @@ export function createKrishnaStream({
         if (forceAll) {
           toProcess = pendingBuffer;
           pendingBuffer = "";
+        } else if (rejectHeartbreakLeak) {
+          // Hold full output until end of attempt so we can reject heartbreak template leaks before streaming
+          return;
         } else {
           // Hold back up to last newline or space if near a potential citation/heading
           const safeIdx = Math.max(
@@ -422,7 +433,7 @@ export function createKrishnaStream({
           pendingBuffer = pendingBuffer.slice(safeIdx + 1);
         }
 
-        const stripped = stripMarkdownFormatting(toProcess);
+        const stripped = sanitizeBannedWording(stripMarkdownFormatting(toProcess));
         const { cleaned, removed, cited } = verifyAndCleanVerseCitations(
           stripped,
           meaningReadyKeys,
@@ -430,6 +441,9 @@ export function createKrishnaStream({
         );
         for (const c of cited) {
           citedVersesInReply.add(c);
+          if (usedVerseKeys?.has(c)) {
+            console.warn(`[llm] Reply cited a repeated verse: ${c}`);
+          }
         }
         if (removed.length > 0) {
           console.warn(
@@ -442,8 +456,12 @@ export function createKrishnaStream({
           );
         }
         if (cleaned.length > 0) {
-          emittedAny = true;
-          controller.enqueue(encoder.encode(cleaned));
+          if (rejectHeartbreakLeak) {
+            heldOutput += cleaned;
+          } else {
+            emittedAny = true;
+            controller.enqueue(encoder.encode(cleaned));
+          }
         }
       };
 
@@ -516,7 +534,7 @@ export function createKrishnaStream({
         return false;
       };
 
-      const okFirst = await runAttempt(systemPrompt);
+      let okFirst = await runAttempt(systemPrompt);
       if (mismatchDetected && !emittedAny) {
         console.warn(
           `[llm] Language mismatch detected for selector="${language}"; regenerating once with stricter instruction.`
@@ -524,12 +542,34 @@ export function createKrishnaStream({
         mismatchDetected = false;
         languageChecked = false;
         pendingBuffer = "";
+        heldOutput = "";
         const strictPrefix =
           language === "hi"
             ? "CRITICAL: Your previous draft was in the wrong language. Reply ONLY in Hindi (Devanagari script, zero English words).\n"
             : "CRITICAL: Your previous draft was in the wrong language. Reply ONLY in English (zero Hindi/Devanagari words).\n";
-        const okRetry = await runAttempt(strictPrefix + systemPrompt);
-        if (okRetry && !mismatchDetected) {
+        okFirst = await runAttempt(strictPrefix + systemPrompt);
+      }
+
+      if (okFirst && !mismatchDetected && rejectHeartbreakLeak) {
+        if (hasHeartbreakTemplateLeak(heldOutput)) {
+          console.warn(
+            "[llm] Heartbreak template leak detected on non-heartbreak topic; regenerating once."
+          );
+          mismatchDetected = false;
+          languageChecked = false;
+          pendingBuffer = "";
+          heldOutput = "";
+          citedVersesInReply.clear();
+          const antiLeakPrefix =
+            "CRITICAL: Your previous draft leaked breakup/heartbreak steps (blocking profiles, 7 days no big decisions, confronting). This conversation is NOT about a breakup. Use ONLY the user's actual topic and its own steps.\n";
+          const okRegen = await runAttempt(antiLeakPrefix + systemPrompt);
+          if (okRegen && !mismatchDetected && heldOutput.length > 0) {
+            controller.enqueue(encoder.encode(heldOutput));
+            controller.close();
+            return;
+          }
+        } else if (heldOutput.length > 0) {
+          controller.enqueue(encoder.encode(heldOutput));
           controller.close();
           return;
         }

@@ -104,31 +104,95 @@ const CASES = [
       },
     ],
   },
+  {
+    name: "11. Exam fear guide -> short follow-up 'मैं ज़्यादा सोच रहा हूँ' (full replies)",
+    language: "hi",
+    fullReply: true,
+    followUpMessage: "मैं ज़्यादा सोच रहा हूँ",
+    messages: [
+      { role: "user", content: "परीक्षा का बहुत डर लग रहा है।" },
+      {
+        role: "assistant",
+        content:
+          "परीक्षा का डर भारी लग सकता है। तुम्हारी परीक्षा कब है, और किस विषय या आदत से सबसे ज़्यादा परेशानी हो रही है?",
+      },
+      {
+        role: "user",
+        content: "परीक्षा 10 दिन में है और मैं पढ़ाई की जगह बार-बार फ़ोन देखता रहता हूँ।",
+      },
+    ],
+  },
+  {
+    name: "12. Follow-up 'ये काम नहीं कर रहा' after a guide reply (full reply)",
+    language: "hi",
+    fullReply: true,
+    messages: [
+      { role: "user", content: "परीक्षा 10 दिन में है और मैं फ़ोन की वजह से पढ़ नहीं पा रहा।" },
+      {
+        role: "assistant",
+        content:
+          "परीक्षा पास है और फ़ोन ध्यान खींच रहा है। मैंने अर्जुन से कहा था कि तुम्हारा अधिकार सिर्फ़ अपने प्रयास पर है, नतीजे पर नहीं (2.47)।\n1. आज रात फ़ोन दूसरे कमरे में रखकर 45 मिनट एक कठिन विषय पढ़ो।\n2. कठिन अध्यायों की सूची बनाकर सबसे आसान से शुरुआत करो।\nतीन दिन बाद बताना कैसा रहा, मेरे दोस्त।",
+      },
+      { role: "user", content: "ये काम नहीं कर रहा" },
+    ],
+  },
+  {
+    name: "13. Breakup conversation confirming heartbreak steps (full reply)",
+    language: "en",
+    fullReply: true,
+    messages: [
+      { role: "user", content: "My girlfriend broke up with me and blocked me." },
+      {
+        role: "assistant",
+        content:
+          "Being cut off like that hurts deeply. When did this happen, and what do you want right now: peace, answers, or to get back together?",
+      },
+      {
+        role: "user",
+        content: "Two days ago, and I just want peace.",
+      },
+    ],
+  },
 ];
+
+async function callChat(messages, language) {
+  const res = await fetch(`${BASE_URL}/api/chat`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "x-forwarded-for": `127.0.0.${Math.floor(Math.random() * 200) + 10}`,
+    },
+    body: JSON.stringify({ messages, language }),
+  });
+
+  const phase = res.headers.get("x-krishna-phase") || "unknown";
+  const followUp = res.headers.get("x-krishna-followup") || "false";
+  const text = await res.text();
+  return { status: res.status, phase, followUp, text };
+}
 
 async function run() {
   for (const testCase of CASES) {
     try {
-      const res = await fetch(`${BASE_URL}/api/chat`, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "x-forwarded-for": `127.0.0.${Math.floor(Math.random() * 200) + 10}`,
-        },
-        body: JSON.stringify({
-          messages: testCase.messages,
-          language: testCase.language,
-        }),
-      });
-
-      const phase = res.headers.get("x-krishna-phase") || "unknown";
-      const text = await res.text();
+      const first = await callChat(testCase.messages, testCase.language);
       console.log(`\n=== ${testCase.name} ===`);
-      console.log(`Status: ${res.status} | Phase: ${phase}`);
+      console.log(`Status: ${first.status} | Phase: ${first.phase} | FollowUp: ${first.followUp}`);
       if (testCase.name.includes("Crisis") || testCase.fullReply) {
-        console.log(`Full reply:\n${text}`);
+        console.log(`Full reply:\n${first.text}`);
       } else {
-        console.log(`Reply (first 200 chars): ${text.slice(0, 200).replace(/\n/g, " \\n ")}`);
+        console.log(`Reply (first 200 chars): ${first.text.slice(0, 200).replace(/\n/g, " \\n ")}`);
+      }
+
+      if (testCase.followUpMessage) {
+        const nextMessages = [
+          ...testCase.messages,
+          { role: "assistant", content: first.text },
+          { role: "user", content: testCase.followUpMessage },
+        ];
+        const second = await callChat(nextMessages, testCase.language);
+        console.log(`\n--- Follow-up ("${testCase.followUpMessage}") ---`);
+        console.log(`Status: ${second.status} | Phase: ${second.phase} | FollowUp: ${second.followUp}`);
+        console.log(`Full reply:\n${second.text}`);
       }
     } catch (err) {
       console.error(`\n=== ${testCase.name} FAILED ===`);

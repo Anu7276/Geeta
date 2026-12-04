@@ -1,11 +1,16 @@
 import {
   buildClarifySystemPrompt,
   buildCrisisSystemPrompt,
+  buildFollowUpSystemPrompt,
   buildKrishnaSystemPrompt,
   type Language,
   type UserProfile,
 } from "@/lib/krishnaPrompt";
-import { retrieveKnowledge } from "@/lib/knowledge";
+import { matchThemes, retrieveKnowledge } from "@/lib/knowledge";
+import {
+  extractNumberedSteps,
+  extractVerseKeysFromText,
+} from "@/lib/outputSanitizer";
 import { determinePhase } from "@/lib/phase";
 import {
   createKrishnaStream,
@@ -82,6 +87,7 @@ interface ValidatedPayload {
   messages: ChatMessage[];
   language: Language;
   profile?: UserProfile;
+  usedVerses?: string[];
 }
 
 function validateChatPayload(
@@ -91,7 +97,7 @@ function validateChatPayload(
     return { ok: false, error: "Request body must be a JSON object." };
   }
 
-  const { messages, language, profile } = body;
+  const { messages, language, profile, usedVerses } = body;
 
   if (language !== "en" && language !== "hi") {
     return { ok: false, error: 'language must be "en" or "hi".' };
@@ -176,12 +182,30 @@ function validateChatPayload(
     validatedProfile = parsedProfile;
   }
 
+  let validatedUsedVerses: string[] | undefined;
+  if (usedVerses !== undefined) {
+    if (!Array.isArray(usedVerses) || usedVerses.length > 30) {
+      return { ok: false, error: "usedVerses must be an array of at most 30 strings." };
+    }
+    validatedUsedVerses = [];
+    for (const item of usedVerses) {
+      if (typeof item !== "string" || item.length > 20) {
+        return { ok: false, error: "usedVerses items must be short strings." };
+      }
+      const normalized = item.trim().replace(".", ":");
+      if (/^\d{1,2}:\d{1,2}$/.test(normalized)) {
+        validatedUsedVerses.push(normalized);
+      }
+    }
+  }
+
   return {
     ok: true,
     data: {
       messages: validatedMessages,
       language,
       profile: validatedProfile,
+      usedVerses: validatedUsedVerses,
     },
   };
 }
@@ -208,36 +232,88 @@ export async function POST(req: Request): Promise<Response> {
     return jsonError(validation.error, 400);
   }
 
-  const { messages, language, profile } = validation.data;
-  const { phase, isCrisis, reason } = determinePhase(messages);
+  const { messages, language, profile, usedVerses } = validation.data;
+  const { phase, isCrisis, isFollowUp, reason } = determinePhase(messages);
+
+  // Collect verse IDs already cited in the last 6 Krishna messages + client-passed usedVerses
+  const usedVerseKeys = new Set<string>(usedVerses ?? []);
+  const lastSixAssistantMsgs = messages
+    .filter((m) => m.role === "assistant")
+    .slice(-6);
+  for (const msg of lastSixAssistantMsgs) {
+    for (const key of extractVerseKeysFromText(msg.content)) {
+      usedVerseKeys.add(key);
+    }
+  }
+
+  // Collect previously given numbered steps so later replies build on them instead of repeating
+  const previousSteps = lastSixAssistantMsgs.flatMap((m) =>
+    extractNumberedSteps(m.content)
+  );
+
+  // Detect whether the conversation topic is heartbreak/betrayal
+  const userTextCombined = messages
+    .filter((m) => m.role === "user")
+    .slice(-3)
+    .map((m) => m.content)
+    .join(" ");
+  const userThemes = matchThemes(userTextCombined);
+  const isHeartbreakFromUser =
+    userThemes.includes("heartbreak") || userThemes.includes("betrayal");
 
   let systemPrompt: string;
   let maxTokens = 600;
   let temperature = 0.6;
   let allowedVerseKeys: Set<string> = new Set();
+  let rejectHeartbreakLeak = false;
 
   if (isCrisis) {
     systemPrompt = buildCrisisSystemPrompt(language);
     maxTokens = 160;
     temperature = 0.4;
   } else if (phase === "clarify") {
-    systemPrompt = buildClarifySystemPrompt(language, profile);
+    systemPrompt = buildClarifySystemPrompt(language, profile, {
+      isHeartbreak: isHeartbreakFromUser,
+    });
     maxTokens = 160;
     temperature = 0.5;
+    rejectHeartbreakLeak = !isHeartbreakFromUser;
+  } else if (isFollowUp) {
+    systemPrompt = buildFollowUpSystemPrompt(language, profile, {
+      previousSteps,
+    });
+    maxTokens = 220;
+    temperature = 0.6;
+    rejectHeartbreakLeak = !isHeartbreakFromUser;
   } else {
-    const retrieved = retrieveKnowledge(messages, language);
+    const retrieved = retrieveKnowledge(messages, language, {
+      excludeVerseKeys: usedVerseKeys,
+    });
+    const isHeartbreakTopic =
+      isHeartbreakFromUser ||
+      retrieved.situation?.id === "breakup" ||
+      retrieved.situation?.id === "betrayal" ||
+      retrieved.matchedThemes.includes("heartbreak") ||
+      retrieved.matchedThemes.includes("betrayal");
     allowedVerseKeys = new Set(
       retrieved.verses.map((v) => `${v.chapter}:${v.verse}`)
     );
     systemPrompt = buildKrishnaSystemPrompt(language, profile, {
       characterBrief: retrieved.characterBrief,
       knowledgeBlock: retrieved.knowledgeBlock,
+      isHeartbreak: isHeartbreakTopic,
+      excludeVerses: Array.from(usedVerseKeys).map((k) => k.replace(":", ".")),
+      noVerseFits: retrieved.verses.length === 0,
+      previousSteps,
     });
     maxTokens = 600;
     temperature = 0.6;
+    rejectHeartbreakLeak = !isHeartbreakTopic;
   }
 
-  console.info(`[api/chat] Phase=${phase} (${reason}) crisis=${isCrisis}`);
+  console.info(
+    `[api/chat] Phase=${phase} (${reason}) crisis=${isCrisis} followUp=${isFollowUp} excludedVerses=${usedVerseKeys.size}`
+  );
   const stream = createKrishnaStream({
     messages,
     language,
@@ -245,6 +321,8 @@ export async function POST(req: Request): Promise<Response> {
     maxTokens,
     temperature,
     allowedVerseKeys,
+    usedVerseKeys,
+    rejectHeartbreakLeak,
   });
 
   return new Response(stream, {
@@ -253,6 +331,7 @@ export async function POST(req: Request): Promise<Response> {
       "Content-Type": "text/plain; charset=utf-8",
       "Cache-Control": "no-cache, no-transform",
       "X-Krishna-Phase": phase,
+      "X-Krishna-Followup": isFollowUp ? "true" : "false",
       "X-Krishna-Crisis": isCrisis ? "true" : "false",
     },
   });

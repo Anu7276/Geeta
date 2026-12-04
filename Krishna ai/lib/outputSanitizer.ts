@@ -1,3 +1,52 @@
+export function extractVerseKeysFromText(text: string): string[] {
+  const keys = new Set<string>();
+  const patterns = [
+    /\b(?:Chapter|Ch\.?)\s+(\d{1,2})[\s,]+(?:verse|shloka|v\.?)\s+(\d{1,2})\b/gi,
+    /अध्याय\s+(\d{1,2})[\s,]+श्लोक\s+(\d{1,2})/g,
+    /\((?:(?:Ch\.?|Chapter|Gita|BG)\s*)?(\d{1,2})\.(\d{1,2})\)/gi,
+    /\b(?:Gita|BG|Bhagavad\s+Gita)\s+(\d{1,2})\.(\d{1,2})\b/gi,
+  ];
+  for (const re of patterns) {
+    for (const match of text.matchAll(re)) {
+      keys.add(`${Number(match[1])}:${Number(match[2])}`);
+    }
+  }
+  return Array.from(keys);
+}
+
+export function extractNumberedSteps(text: string): string[] {
+  const steps: string[] = [];
+  for (const line of text.split("\n")) {
+    const m = line.match(/^\s*\d+[.)]\s+(.+)$/);
+    if (m && m[1]) {
+      steps.push(m[1].trim());
+    }
+  }
+  return steps;
+}
+
+const HEARTBREAK_LEAK_PATTERNS = [
+  /\b(?:mute|block|archive)\b.{0,30}\b(?:profile|account|her|him|them|their)\b/i,
+  /\bno\s+big\s+decisions\b.{0,30}\b7\s+days\b/i,
+  /\b(?:for\s+the\s+next\s+)?7\s+days\b.{0,35}\b(?:confront|take\s+(?:her|him|them)\s+back|reply)\b/i,
+  /\bpeace,\s*answers,?\s*or\s*(?:to\s*)?get\s*(?:her|him|them)?\s*back\b/i,
+  /\bget\s+(?:her|him|them)\s+back\s+together\b/i,
+  /प्रोफ़ाइल.{0,25}(?:म्यूट|ब्लॉक|आर्काइव)/,
+  /7\s*दिन.{0,35}(?:बड़े\s*फैसले|सामना|वापस)/,
+  /शांति,\s*सवालों\s*के\s*जवाब/,
+];
+
+export function hasHeartbreakTemplateLeak(text: string): boolean {
+  return HEARTBREAK_LEAK_PATTERNS.some((re) => re.test(text));
+}
+
+export function sanitizeBannedWording(text: string): string {
+  return text
+    .replace(/(?:यही\s+)?तुमने\s+बताया\s*(?:कि\s*|,|:|—|-)?\s*/g, "")
+    .replace(/\byou\s+told\s+me\s*(?:that\s*|,|:|—|-)?\s*/gi, "")
+    .replace(/[ \t]{2,}/g, " ");
+}
+
 export function stripMarkdownFormatting(text: string): string {
   return text
     .replace(/\\n/g, "\n")

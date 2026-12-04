@@ -6,7 +6,10 @@ import gsap from "gsap";
 import { useGSAP } from "@gsap/react";
 import { Check, Copy, Send, Square, Trash2, User, Volume2, VolumeX, X } from "lucide-react";
 import { useVoice } from "@/lib/voice";
-import { stripMarkdownFormatting } from "@/lib/outputSanitizer";
+import {
+  extractVerseKeysFromText,
+  stripMarkdownFormatting,
+} from "@/lib/outputSanitizer";
 
 gsap.registerPlugin(useGSAP);
 
@@ -433,6 +436,15 @@ export default function ChatInterface() {
         cleanProfile.struggles = profile.struggles.trim().slice(0, 200);
       }
 
+      const usedVerses = Array.from(
+        new Set(
+          messages
+            .filter((m) => m.role === "assistant")
+            .slice(-6)
+            .flatMap((m) => extractVerseKeysFromText(m.content))
+        )
+      );
+
       try {
         const sendStartMs = performance.now();
         const res = await fetch("/api/chat", {
@@ -441,6 +453,7 @@ export default function ChatInterface() {
           body: JSON.stringify({
             messages: historyForApi,
             language,
+            ...(usedVerses.length > 0 ? { usedVerses } : {}),
             ...(Object.keys(cleanProfile).length > 0 ? { profile: cleanProfile } : {}),
           }),
           signal: controller.signal,

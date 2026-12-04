@@ -66,30 +66,84 @@ export function isCrisisMessage(text: string): boolean {
   return CRISIS_PATTERNS.some((re) => re.test(text));
 }
 
+export function hasPriorGuideReply(messages: PhaseMessage[]): boolean {
+  const prior = messages.slice(0, -1);
+  let sawClarifyQuestion = false;
+  let sawUserAfterClarify = false;
+
+  for (const msg of prior) {
+    if (msg.role === "assistant") {
+      const words = msg.content.trim().split(/\s+/).filter(Boolean).length;
+      const hasSteps = /^\s*1\./m.test(msg.content);
+      const hasNoQuestion = !msg.content.includes("?");
+      if (hasSteps || words >= 85 || sawUserAfterClarify || hasNoQuestion) {
+        return true;
+      }
+      if (msg.content.includes("?")) {
+        sawClarifyQuestion = true;
+      }
+    } else if (msg.role === "user" && sawClarifyQuestion) {
+      sawUserAfterClarify = true;
+    }
+  }
+
+  return false;
+}
+
 export function determinePhase(messages: PhaseMessage[]): {
   phase: ConversationPhase;
   isCrisis: boolean;
+  isFollowUp: boolean;
   reason: string;
 } {
   const userMessages = messages.filter((m) => m.role === "user");
   const lastUserText = userMessages[userMessages.length - 1]?.content ?? "";
+  const wordCount = lastUserText.trim().split(/\s+/).filter(Boolean).length;
 
   if (isCrisisMessage(lastUserText)) {
-    return { phase: "guide", isCrisis: true, reason: "crisis_safety" };
+    return {
+      phase: "guide",
+      isCrisis: true,
+      isFollowUp: false,
+      reason: "crisis_safety",
+    };
+  }
+
+  if (hasPriorGuideReply(messages) && wordCount <= 12) {
+    return {
+      phase: "guide",
+      isCrisis: false,
+      isFollowUp: true,
+      reason: "short_guide_followup",
+    };
   }
 
   if (DIRECT_ADVICE_PATTERNS.some((re) => re.test(lastUserText))) {
-    return { phase: "guide", isCrisis: false, reason: "direct_advice_request" };
+    return {
+      phase: "guide",
+      isCrisis: false,
+      isFollowUp: false,
+      reason: "direct_advice_request",
+    };
   }
 
   // First message with substantial details (duration, feelings, and wants)
   if (userMessages.length === 1) {
-    const wordCount = lastUserText.trim().split(/\s+/).filter(Boolean).length;
     const detailHits = DETAIL_MARKERS.filter((re) => re.test(lastUserText)).length;
     if (wordCount >= 18 && detailHits >= 2) {
-      return { phase: "guide", isCrisis: false, reason: "detailed_first_message" };
+      return {
+        phase: "guide",
+        isCrisis: false,
+        isFollowUp: false,
+        reason: "detailed_first_message",
+      };
     }
-    return { phase: "clarify", isCrisis: false, reason: "single_user_message" };
+    return {
+      phase: "clarify",
+      isCrisis: false,
+      isFollowUp: false,
+      reason: "single_user_message",
+    };
   }
 
   // Check if Krishna asked a question earlier and the user has replied after it
@@ -107,9 +161,15 @@ export function determinePhase(messages: PhaseMessage[]): {
     return {
       phase: "clarify",
       isCrisis: false,
+      isFollowUp: false,
       reason: "user_has_not_answered_question",
     };
   }
 
-  return { phase: "guide", isCrisis: false, reason: "clarified_ready_for_guide" };
+  return {
+    phase: "guide",
+    isCrisis: false,
+    isFollowUp: false,
+    reason: "clarified_ready_for_guide",
+  };
 }

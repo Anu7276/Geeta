@@ -287,6 +287,25 @@
         "Using self-criticism as fake motivation—it only drains energy.",
         "Hiding your work until it is flawless."
       ]
+    },
+    {
+      "id": "overthinking_loop",
+      "title_en": "Overthinking Loop & Mental Replay",
+      "title_hi": "बार-बार एक ही विचार का घूमना",
+      "themes": ["overthinking", "anxiety", "fear", "focus"],
+      "whats_really_happening": "The mind is replaying the same worry on a loop, mistaking repetitive worry for problem-solving, especially when you are tired or glued to a screen.",
+      "gita_idea": "Do your present action without clinging to the outcome (2.47), and gently bring the restless mind back whenever it wanders (6.26).",
+      "what_is_right": "First check gently whether this loop is about one real decision in front of you or about fear of the result; then contain the worry to a fixed window and act on one small step today.",
+      "practical_steps": [
+        "Write the looping thought on paper in one plain sentence so it stops circling in your head.",
+        "Set one 15-minute worry time per day and postpone any returning thoughts until that window.",
+        "Check gently whether the loop is about one real decision you must make or simply fear of the result, and name one small action you can take today.",
+        "Cut input (phone, news, late nights) at least one hour before sleep so the mind can settle."
+      ],
+      "mistakes_to_avoid": [
+        "Trying to argue with every anxious thought at night instead of writing it down for tomorrow's worry window.",
+        "Scrolling on your phone when your mind is already overloaded."
+      ]
     }
   ]
 }
