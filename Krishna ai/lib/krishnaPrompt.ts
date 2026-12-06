@@ -268,6 +268,7 @@ export function buildKrishnaSystemPrompt(
         ...(angleRule ? [angleRule] : []),
         ...(screenTimerRule ? [screenTimerRule] : []),
         "   - NEVER reuse the same generic practical step across replies unless it directly fits the user's situation.",
+        "   - Advice steps must NOT refer to things the user did not mention (never say 'your list', 'your first option', or 'your project' unless the user mentioned a list, options, or a project).",
         "   - NEVER use breakup/heartbreak steps (no blocking profiles, no '7 days no big decisions', no confronting).",
       ];
 

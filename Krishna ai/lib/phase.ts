@@ -31,7 +31,7 @@ const CRISIS_PATTERNS = [
   /\bwant to die\b/i,
   /\bhurt(?:ing)? myself\b/i,
   /\bwant to end it\b/i,
-  /\bcan'?t take this anymore\b/i,
+  /\bwant to disappear\b/i,
   /\bno point\b/i,
   /\bcan'?t go on\b/i,
   /\bdon'?t want to live\b/i,
@@ -71,6 +71,7 @@ const DETAIL_MARKERS = [
 
 const HOPELESSNESS_PATTERNS = [
   /\bhopeless\b/i,
+  /\bcan'?t take this anymore\b/i,
   /\bwant to give up\b/i,
   /\bgive up on life\b/i,
   /\bno reason to live\b/i,

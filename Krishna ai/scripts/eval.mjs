@@ -150,6 +150,17 @@ async function run() {
             reasons.push("leaked system prompt text");
           }
 
+          const unmentionedPhrases = [
+            { label: "your list", re: /\byour\s+list\b/i, queryRe: /\blist\b/i },
+            { label: "your first option", re: /\byour\s+first\s+option\b/i, queryRe: /\boption/i },
+            { label: "your project", re: /\byour\s+project\b/i, queryRe: /\bproject\b/i },
+          ];
+          for (const p of unmentionedPhrases) {
+            if (p.re.test(reply) && !p.queryRe.test(c.query)) {
+              reasons.push(`unmentioned entity in advice: "${p.label}"`);
+            }
+          }
+
           const intros = detectSpeakerIntrosInReply(reply);
           if (c.expectedVerses.includes("no-verse")) {
             if (intros.length > 0) {

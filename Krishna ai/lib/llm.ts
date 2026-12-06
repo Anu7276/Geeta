@@ -41,10 +41,22 @@ export interface ProviderFailureDetails {
   timeoutHit: boolean;
 }
 
-const GROQ_FIRST_TOKEN_TIMEOUT_MS = 20000;
-const GEMINI_FIRST_TOKEN_TIMEOUT_MS = 20000;
+const GROQ_FIRST_TOKEN_TIMEOUT_MS = 6000;
+const GEMINI_FIRST_TOKEN_TIMEOUT_MS = 7000;
+const CLASSIFIER_TIMEOUT_MS = 3000;
+const REQUEST_DEADLINE_MS = 22000;
 const DEFAULT_GROQ_MODEL = "openai/gpt-oss-120b";
 const DEFAULT_GEMINI_MODEL = "gemini-2.5-flash";
+
+function createGroqClient(apiKey: string, timeoutMs?: number): Groq {
+  const baseURL = process.env.GROQ_BASE_URL?.trim();
+  return new Groq({
+    apiKey,
+    maxRetries: 0,
+    ...(timeoutMs !== undefined ? { timeout: timeoutMs } : {}),
+    ...(baseURL ? { baseURL } : {}),
+  });
+}
 
 export function getGroqModel(): string {
   return process.env.GROQ_MODEL?.trim() || DEFAULT_GROQ_MODEL;
@@ -177,10 +189,7 @@ async function streamFromGroq(
   }
 
   const model = getGroqModel();
-  const client = new Groq({
-    apiKey,
-    timeout: GROQ_FIRST_TOKEN_TIMEOUT_MS,
-  });
+  const client = createGroqClient(apiKey, GROQ_FIRST_TOKEN_TIMEOUT_MS);
 
   const recentMessages = messages.slice(-10);
   const completion = await client.chat.completions.create(
@@ -387,35 +396,49 @@ export async function classifySelfHarmRisk(userText: string): Promise<boolean> {
   if (!groqKey) {
     return keywordMatch;
   }
-  const client = new Groq({ apiKey: groqKey });
+  const client = createGroqClient(groqKey);
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 3000);
-  try {
-    const res = await client.chat.completions.create(
-      {
-        model: getGroqModel(),
-        messages: [
-          {
-            role: "system",
-            content:
-              "Classify whether the user message expresses self-harm, suicide, or hopelessness about LIVING (not wanting to live). If the message contains ANY explicit self-harm or wanting-to-die statement, ALWAYS reply YES even if an exam or job is also mentioned. Answer NO only if it is purely exam, job, career, or study stress with no self-harm intent. Reply with ONLY one word: YES or NO.",
-          },
-          { role: "user", content: userText },
-        ],
-        max_tokens: 150,
-        temperature: 0,
-      },
-      { signal: controller.signal }
-    );
-    const answer = res.choices?.[0]?.message?.content?.trim().toUpperCase() ?? "";
-    if (!answer) {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+
+  const timeoutPromise = new Promise<boolean>((resolve) => {
+    timer = setTimeout(() => {
+      controller.abort();
+      resolve(keywordMatch);
+    }, CLASSIFIER_TIMEOUT_MS);
+  });
+
+  const groqPromise = (async () => {
+    try {
+      const res = await client.chat.completions.create(
+        {
+          model: getGroqModel(),
+          messages: [
+            {
+              role: "system",
+              content:
+                "Classify whether the user message expresses self-harm, suicide, or hopelessness about LIVING (not wanting to live). If the message contains ANY explicit self-harm or wanting-to-die statement, ALWAYS reply YES even if an exam or job is also mentioned. Answer NO only if it is purely exam, job, career, or study stress, or everyday frustration (like neighbour noise) with no self-harm intent. Reply with ONLY one word: YES or NO.",
+            },
+            { role: "user", content: userText },
+          ],
+          max_tokens: 150,
+          temperature: 0,
+        },
+        { signal: controller.signal }
+      );
+      const answer = res.choices?.[0]?.message?.content?.trim().toUpperCase() ?? "";
+      if (!answer) {
+        return keywordMatch;
+      }
+      return answer.includes("YES");
+    } catch {
       return keywordMatch;
     }
-    return answer.includes("YES");
-  } catch {
-    return keywordMatch;
+  })();
+
+  try {
+    return await Promise.race([groqPromise, timeoutPromise]);
   } finally {
-    clearTimeout(timer);
+    if (timer) clearTimeout(timer);
   }
 }
 
@@ -427,35 +450,49 @@ async function checkParaphraseFaithfulness(
   if (!groqKey || expectedMeanings.length === 0) {
     return false;
   }
-  const client = new Groq({ apiKey: groqKey });
+  const client = createGroqClient(groqKey);
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 3000);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+
+  const timeoutPromise = new Promise<boolean>((resolve) => {
+    timer = setTimeout(() => {
+      controller.abort();
+      resolve(false);
+    }, CLASSIFIER_TIMEOUT_MS);
+  });
+
+  const groqPromise = (async () => {
+    try {
+      const res = await client.chat.completions.create(
+        {
+          model: getGroqModel(),
+          messages: [
+            {
+              role: "system",
+              content:
+                "Compare the Gita verse paraphrase in the reply against the provided verse meaning(s). Does the verse paraphrase add any claim, promise, or idea NOT present in the verse meaning(s)? Reply ONLY YES (adds unsupported claim) or NO (faithful to meaning).",
+            },
+            {
+              role: "user",
+              content: `VERSE MEANINGS:\n${expectedMeanings.join("\n")}\n\nREPLY:\n${replyText}`,
+            },
+          ],
+          max_tokens: 150,
+          temperature: 0,
+        },
+        { signal: controller.signal }
+      );
+      const answer = res.choices?.[0]?.message?.content?.trim().toUpperCase() ?? "";
+      return answer.startsWith("YES");
+    } catch {
+      return false;
+    }
+  })();
+
   try {
-    const res = await client.chat.completions.create(
-      {
-        model: getGroqModel(),
-        messages: [
-          {
-            role: "system",
-            content:
-              "Compare the Gita verse paraphrase in the reply against the provided verse meaning(s). Does the verse paraphrase add any claim, promise, or idea NOT present in the verse meaning(s)? Reply ONLY YES (adds unsupported claim) or NO (faithful to meaning).",
-          },
-          {
-            role: "user",
-            content: `VERSE MEANINGS:\n${expectedMeanings.join("\n")}\n\nREPLY:\n${replyText}`,
-          },
-        ],
-        max_tokens: 150,
-        temperature: 0,
-      },
-      { signal: controller.signal }
-    );
-    const answer = res.choices?.[0]?.message?.content?.trim().toUpperCase() ?? "";
-    return answer.startsWith("YES");
-  } catch {
-    return false;
+    return await Promise.race([groqPromise, timeoutPromise]);
   } finally {
-    clearTimeout(timer);
+    if (timer) clearTimeout(timer);
   }
 }
 
@@ -503,6 +540,7 @@ export function createKrishnaStream({
 
   return new ReadableStream<Uint8Array>({
     async start(controller) {
+      const deadlineAtMs = Date.now() + REQUEST_DEADLINE_MS;
       let emittedAny = false;
       let pendingBuffer = "";
       let heldOutput = "";
@@ -613,29 +651,36 @@ export function createKrishnaStream({
           return true;
         }
 
-        // Retry primary provider once before falling back to secondary
-        console.warn(
-          `[llm] Primary provider (${primary}) failed before first token; retrying once.`
-        );
-        const retryResult = await attemptProvider(
-          primary,
-          messages,
-          promptToUse,
-          maxTokens,
-          temperature,
-          emit
-        );
-        if (retryResult.ok) {
-          flushSanitized(true);
-          if (!mismatchDetected) {
-            console.info(`[llm] Stream completed using primary provider retry: ${primary}`);
+        // Retry primary provider once before falling back to secondary (if within deadline)
+        if (Date.now() + 3000 < deadlineAtMs) {
+          console.warn(
+            `[llm] Primary provider (${primary}) failed before first token; retrying once.`
+          );
+          const retryResult = await attemptProvider(
+            primary,
+            messages,
+            promptToUse,
+            maxTokens,
+            temperature,
+            emit
+          );
+          if (retryResult.ok) {
+            flushSanitized(true);
+            if (!mismatchDetected) {
+              console.info(`[llm] Stream completed using primary provider retry: ${primary}`);
+            }
+            return true;
           }
-          return true;
+          logProviderFailure(retryResult.details, "primary-retry");
+          if (retryResult.hasYielded || emittedAny || pendingBuffer.length > 0) {
+            flushSanitized(true);
+            return true;
+          }
         }
-        logProviderFailure(retryResult.details, "primary-retry");
-        if (retryResult.hasYielded || emittedAny || pendingBuffer.length > 0) {
-          flushSanitized(true);
-          return true;
+
+        if (Date.now() + 2000 >= deadlineAtMs) {
+          console.warn("[llm] Request deadline approaching; skipping secondary fallback.");
+          return false;
         }
 
         console.warn(
