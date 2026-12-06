@@ -1,14 +1,17 @@
 @import "tailwindcss";
 
 :root {
-  --bg: #1a120d;
-  --text: #f6ede1;
-  --muted: #bfae9f;
-  --accent: #e08a57;
-  --accent-soft: #f2c078;
-  --sage: #9db89a;
-  --glass: rgba(40, 28, 22, 0.55);
-  --glass-border: rgba(232, 220, 203, 0.18);
+  --bg: #0B0714;
+  --text: #F3EEFF;
+  --muted: #A89FC4;
+  --accent: #8B5CF6;
+  --accent-soft: #C4B5FD;
+  --glow-magenta: #D946EF;
+  --sage: #5EEAD4;
+  --glass: rgba(26, 18, 48, 0.6);
+  --glass-hover: rgba(34, 24, 62, 0.72);
+  --glass-border: rgba(196, 181, 253, 0.16);
+  --glass-glow: 0 8px 32px rgba(0, 0, 0, 0.45), 0 0 24px rgba(139, 92, 246, 0.12);
 }
 
 body {
@@ -16,34 +19,80 @@ body {
   color: var(--text);
 }
 
-/* Space photo behind everything, with a dark warm overlay for readability */
+/* Purple space nebula behind everything, with a dark overlay and slight blur for readability */
 .space-bg {
   position: fixed;
   inset: 0;
   z-index: -1;
   background-color: var(--bg);
   background-image:
-    linear-gradient(rgba(26, 18, 13, 0.55), rgba(26, 18, 13, 0.85)),
+    linear-gradient(rgba(11, 7, 20, 0.62), rgba(11, 7, 20, 0.86)),
     url('/space-bg.png');
   background-size: cover;
   background-position: center;
+  filter: blur(2px);
+  transform: scale(1.02);
 }
 
 /* Frosted-glass card */
 .glass {
   background: var(--glass);
   border: 1px solid var(--glass-border);
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
-  border-radius: 1.25rem;
-  box-shadow: 0 8px 30px rgba(0, 0, 0, 0.35);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border-radius: 1.125rem;
+  box-shadow: var(--glass-glow);
+  transition: transform 200ms ease, box-shadow 200ms ease, background-color 200ms ease, border-color 200ms ease;
 }
 
-/* Glowing accent button */
+.glass:hover {
+  transform: translateY(-2px);
+  background: var(--glass-hover);
+  border-color: rgba(196, 181, 253, 0.28);
+  box-shadow: 0 12px 36px rgba(0, 0, 0, 0.55), 0 0 28px rgba(139, 92, 246, 0.22);
+}
+
+/* Glowing electric-violet accent button */
 .btn-accent {
-  background: linear-gradient(180deg, #ee9c68, #d9773f);
-  color: #1a120d;
+  background: linear-gradient(135deg, var(--accent), #7C3AED);
+  color: var(--text);
   font-weight: 600;
   border-radius: 0.9rem;
-  box-shadow: 0 0 18px rgba(224, 138, 87, 0.45);
+  box-shadow: 0 0 20px rgba(139, 92, 246, 0.45);
+  transition: transform 150ms ease, box-shadow 150ms ease, filter 150ms ease;
+}
+
+.btn-accent:hover {
+  filter: brightness(1.08);
+  box-shadow: 0 0 26px rgba(139, 92, 246, 0.65);
+}
+
+.btn-accent:active {
+  transform: scale(0.98);
+}
+
+/* Gentle page fade-in */
+@keyframes fadeInUp {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.fade-in {
+  animation: fadeInUp 280ms ease-out both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .glass,
+  .btn-accent,
+  .fade-in {
+    animation: none !important;
+    transition: none !important;
+    transform: none !important;
+  }
 }
