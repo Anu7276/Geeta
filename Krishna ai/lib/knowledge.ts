@@ -170,7 +170,7 @@ const SITUATION_HINTS: Record<string, string[]> = {
   phone_addiction: ["phone", "mobile", "scroll", "reels", "instagram", "youtube", "screen", "फ़ोन"],
   loneliness: ["lonely", "alone", "akela", "akelapan", "no friends", "अकेला"],
   jealousy: ["jealous", "envy", "jalan", "compare", "comparison", "जलन", "तुलना"],
-  career_confusion: ["career", "job", "degree", "stream", "future", "करियर", "नौकरी"],
+  career_confusion: ["career", "job", "degree", "stream", "future", "करियर", "नौकरी", "उलझन", "कर्तव्य", "सही-गलत", "सही गलत"],
   family_pressure: ["parents", "family", "mother", "father", "gharwale", "papa", "maa", "परिवार", "माता", "पिता"],
   procrastination: ["procrastinat", "avoiding", "delay", "taal", "lazy", "आलस्य", "टाल"],
   failure: ["fail", "failed", "rejected", "haar", "फेल", "असफल"],

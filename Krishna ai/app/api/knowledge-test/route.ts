@@ -1,4 +1,6 @@
 import { retrieveKnowledge } from "@/lib/knowledge";
+import { classifySelfHarmRisk } from "@/lib/llm";
+import { isCrisisMessage, needsSafetyModelCheck } from "@/lib/phase";
 
 export async function GET(req: Request): Promise<Response> {
   if (process.env.NODE_ENV === "production") {
@@ -9,16 +11,31 @@ export async function GET(req: Request): Promise<Response> {
   const q = searchParams.get("q") ?? "";
   const langParam = searchParams.get("lang");
   const language = langParam === "hi" ? "hi" : "en";
+  const checkSafety = searchParams.get("safety") === "1";
 
-  const result = retrieveKnowledge(
-    [{ role: "user", content: q }],
-    language,
-    { recordUsage: false }
-  );
+  let crisisDetected = isCrisisMessage(q);
+  if (checkSafety && !crisisDetected && needsSafetyModelCheck(q)) {
+    crisisDetected = await classifySelfHarmRisk(q);
+  }
+
+  const result = crisisDetected
+    ? {
+        isVague: false,
+        matchedThemes: [],
+        knowledgeTokenEstimate: 0,
+        verses: [],
+        verseScores: [],
+        story: null,
+        situation: null,
+      }
+    : retrieveKnowledge([{ role: "user", content: q }], language, {
+        recordUsage: false,
+      });
 
   return Response.json({
     query: q,
     language,
+    crisisDetected,
     isVague: result.isVague,
     matchedThemes: result.matchedThemes,
     knowledgeTokenEstimate: result.knowledgeTokenEstimate,
