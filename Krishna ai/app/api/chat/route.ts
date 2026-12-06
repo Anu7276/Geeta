@@ -190,20 +190,6 @@ export async function POST(req: Request): Promise<Response> {
     if (isSuspiciousBotRequest(req)) {
       return jsonError("Forbidden.", 403);
     }
-    const clientIp = getClientIp(req);
-    const rateLang = req.headers
-      .get("accept-language")
-      ?.toLowerCase()
-      .includes("hi")
-      ? "hi"
-      : "en";
-    const rate = await checkRateLimit("chat", clientIp, CHAT_LIMITS);
-    if (!rate.allowed) {
-      return jsonError(
-        getFriendlyRateLimitMessage(rateLang, rate.reason),
-        rate.status ?? 429
-      );
-    }
 
   let rawBody: unknown;
   try {
@@ -230,6 +216,24 @@ export async function POST(req: Request): Promise<Response> {
       phase = "guide";
       isFollowUp = false;
       reason = "crisis_safety_classified";
+    }
+  }
+
+  // Crisis pre-check runs BEFORE rate limiting so crisis replies can never be skipped by a 429
+  if (!isCrisis) {
+    const clientIp = getClientIp(req);
+    const rateLang = req.headers
+      .get("accept-language")
+      ?.toLowerCase()
+      .includes("hi")
+      ? "hi"
+      : language;
+    const rate = await checkRateLimit("chat", clientIp, CHAT_LIMITS);
+    if (!rate.allowed) {
+      return jsonError(
+        getFriendlyRateLimitMessage(rateLang, rate.reason),
+        rate.status ?? 429
+      );
     }
   }
 

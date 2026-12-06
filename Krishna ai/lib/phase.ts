@@ -41,6 +41,10 @@ const CRISIS_PATTERNS = [
   /जान दे/,
   /जीना नहीं/,
   /कोई फायदा नहीं/,
+  /\bmarna chaht[ai]\b/i,
+  /\bjeena nahi\b/i,
+  /\bjaan de\b/i,
+  /\bkoi fayda nahi\b/i,
 ];
 
 const DETAIL_MARKERS = [
@@ -71,6 +75,12 @@ const HOPELESSNESS_PATTERNS = [
   /\bno point in living\b/i,
   /\bbetter off without me\b/i,
   /\bno way out\b/i,
+  /\bsab khatam\b/i,
+  /\bkhatam kar\b/i,
+  /\bab aur nahi hota\b/i,
+  /\bmere bina sab\b/i,
+  /\bzindagi se thak\b/i,
+  /\bthak gaya jeene\b/i,
   /निराश/,
   /जीने का मन नहीं/,
   /हार मान/,

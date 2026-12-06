@@ -2,6 +2,7 @@ import { ApiError, GoogleGenAI } from "@google/genai";
 import Groq from "groq-sdk";
 import { getMeaningReadyVerseKeys } from "./knowledge";
 import type { Language } from "./krishnaPrompt";
+import { isCrisisMessage, needsSafetyModelCheck } from "./phase";
 import {
   hasHeartbreakTemplateLeak,
   sanitizeBannedWording,
@@ -368,9 +369,11 @@ export async function testProvider(provider: ProviderName): Promise<{
 }
 
 export async function classifySelfHarmRisk(userText: string): Promise<boolean> {
+  const keywordMatch =
+    isCrisisMessage(userText) || needsSafetyModelCheck(userText);
   const groqKey = process.env.GROQ_API_KEY?.trim();
   if (!groqKey) {
-    return true;
+    return keywordMatch;
   }
   const client = new Groq({ apiKey: groqKey });
   const controller = new AbortController();
@@ -394,11 +397,11 @@ export async function classifySelfHarmRisk(userText: string): Promise<boolean> {
     );
     const answer = res.choices?.[0]?.message?.content?.trim().toUpperCase() ?? "";
     if (!answer) {
-      return true;
+      return keywordMatch;
     }
     return answer.includes("YES");
   } catch {
-    return true;
+    return keywordMatch;
   } finally {
     clearTimeout(timer);
   }
