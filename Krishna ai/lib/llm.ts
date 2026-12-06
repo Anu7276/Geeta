@@ -137,11 +137,11 @@ function extractFailureDetails(
 }
 
 function logProviderFailure(details: ProviderFailureDetails, phase: string): void {
+  const safeCode = details.errorMessage.replace(/[^A-Za-z0-9_.:-]/g, "_").slice(0, 60);
   console.error(`[llm] Provider failure (${phase})`, {
     provider: details.provider,
     httpStatus: details.httpStatus,
-    responseBody: details.responseBody,
-    errorMessage: details.errorMessage,
+    errorCode: safeCode || "PROVIDER_ERROR",
     timeoutHit: details.timeoutHit,
   });
 }
