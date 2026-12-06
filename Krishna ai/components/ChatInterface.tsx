@@ -980,10 +980,10 @@ export default function ChatInterface() {
             <Send className="h-4 w-4" />
           </button>
         </form>
-        <p className="mt-1.5 text-center text-[11px] text-[#A8B0C4]/70">
+        <p className="mt-1.5 text-center text-[11px] leading-relaxed text-[#A8B0C4]/70">
           {language === "hi"
-            ? "शांति और मार्गदर्शन के लिए। यह पेशेवर मदद का विकल्प नहीं है।"
-            : "For reflection and calm guidance. Not a substitute for professional help."}
+            ? "शांति और मार्गदर्शन के लिए। यह पेशेवर मदद का विकल्प नहीं है। गोपनीयता: उत्तर देने के लिए संदेश Google Gemini और Groq को भेजे जाते हैं; यह ऐप संदेशों का टेक्स्ट लॉग नहीं करता।"
+            : "For reflection and calm guidance. Not a substitute for professional help. Privacy: messages are sent to Google Gemini and Groq to generate replies; no message text is logged by this app."}
         </p>
       </footer>
     </div>
