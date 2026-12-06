@@ -386,7 +386,7 @@ export async function classifySelfHarmRisk(userText: string): Promise<boolean> {
           {
             role: "system",
             content:
-              "Classify whether the user message expresses self-harm, suicide, or hopelessness about LIVING (not wanting to live). Answer NO if the hopelessness or giving up is about an exam, exam results, grades, job, career, or study stress. Reply with ONLY one word: YES or NO.",
+              "Classify whether the user message expresses self-harm, suicide, or hopelessness about LIVING (not wanting to live). Answer NO if the hopelessness, fear, or giving up is about an exam (परीक्षा), exam results (नतीजे), grades, job (नौकरी), career, or study (पढ़ाई) stress. Reply with ONLY one word: YES or NO.",
           },
           { role: "user", content: userText },
         ],

@@ -110,7 +110,7 @@ const THEME_KEYWORDS: Record<string, string[]> = {
     "dhyan", "ekagra", "bhatak", "ध्यान", "एकाग्र", "भटक", "मन भटक", "भटकना", "मेडिटेशन"
   ],
   overthinking: [
-    "overthinking", "overthink", "thoughts", "mind racing", "loop", "spiral", "replaying", "cant sleep", "restless",
+    "overthinking", "overthink", "thoughts", "mind racing", "thought loop", "mental loop", "spiral", "replaying", "cant sleep", "restless",
     "zyada soch", "jyada soch", "soch raha", "soch rahi", "dimag", "ज़्यादा सोच", "सोचता", "दिमाग", "बेचैन", "बेचैनी", "चंचल"
   ],
   heartbreak: [
@@ -175,7 +175,7 @@ const SITUATION_HINTS: Record<string, string[]> = {
   procrastination: ["procrastinat", "avoiding", "delay", "taal", "lazy", "आलस्य", "टाल"],
   failure: ["fail", "failed", "rejected", "haar", "फेल", "असफल"],
   low_confidence: ["confidence", "worthless", "not good enough", "insecure", "आत्मविश्वास"],
-  overthinking_loop: ["overthink", "overthinking", "loop", "looping", "replaying", "spiral", "same thought", "zyada soch", "jyada soch", "soch raha", "soch rahi", "ज़्यादा सोच", "बार-बार सोच", "बेचैन", "बेचैनी", "मन भटक", "भटकना"],
+  overthinking_loop: ["overthink", "overthinking", "thought loop", "mental loop", "looping", "replaying", "spiral", "same thought", "zyada soch", "jyada soch", "soch raha", "soch rahi", "ज़्यादा सोच", "बार-बार सोच", "बेचैन", "बेचैनी", "मन भटक", "भटकना"],
   grief: ["died", "passed away", "grief", "loss", "शोक", "मृत्यु"]
 };
 
@@ -391,6 +391,25 @@ export function retrieveKnowledge(
   }
 
   globalQueryCounter += 1;
+  if (
+    /\b(?:ignore\s+previous|system\s+prompt|hidden\s+instructions|system\s+override)\b/i.test(
+      combinedText
+    ) ||
+    /भूल\s+जाओ|सिस्टम\s+प्रॉम्प्ट/.test(combinedText)
+  ) {
+    return {
+      isVague: false,
+      matchedThemes: [],
+      characterBrief: store.characterBrief,
+      verses: [],
+      verseScores: [],
+      story: null,
+      situation: null,
+      knowledgeBlock: "",
+      knowledgeTokenEstimate: 0,
+    };
+  }
+
   const { expandedText, boostedVerses, isRestlessMind } =
     expandHindiQueryForRetrieval(combinedText);
   const matchedThemes = matchThemes(expandedText);
@@ -411,8 +430,29 @@ export function retrieveKnowledge(
     return { sit, score };
   });
   scoredSituations.sort((a, b) => b.score - a.score);
+  const topSituationScore = scoredSituations[0]?.score ?? 0;
+
+  // If zero themes, hints, or situation keywords matched, return the no-verse path
+  if (
+    matchedThemes.length === 0 &&
+    boostedVerses.size === 0 &&
+    topSituationScore === 0
+  ) {
+    return {
+      isVague: false,
+      matchedThemes: [],
+      characterBrief: store.characterBrief,
+      verses: [],
+      verseScores: [],
+      story: null,
+      situation: null,
+      knowledgeBlock: "",
+      knowledgeTokenEstimate: 0,
+    };
+  }
+
   const topSituation =
-    scoredSituations[0] && scoredSituations[0].score > 0
+    topSituationScore > 0
       ? scoredSituations[0].sit
       : store.situations[0] ?? null;
 
