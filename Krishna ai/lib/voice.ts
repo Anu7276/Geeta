@@ -254,6 +254,13 @@ export function useVoice(): VoiceProvider {
       }
       sourceRef.current = null;
     }
+    if (typeof window !== "undefined" && "speechSynthesis" in window) {
+      try {
+        window.speechSynthesis.cancel();
+      } catch {
+        // Ignore speechSynthesis cancel errors
+      }
+    }
     stopMeter();
     setIsPreparing(false);
     setIsSpeaking(false);
@@ -290,18 +297,26 @@ export function useVoice(): VoiceProvider {
           delayed = true;
           if (process.env.NODE_ENV !== "production") {
             console.warn(
-              "[voice] Sentence 1 TTS exceeded 6s; keeping text visible and playing when ready."
+              "[voice] Sentence 1 TTS exceeded 6s; falling back to browser speechSynthesis."
             );
           }
         }, FIRST_SENTENCE_SOFT_WARN_MS);
       }
+
+      const timeoutCtrl = new AbortController();
+      const onParentAbort = () => timeoutCtrl.abort();
+      signal.addEventListener("abort", onParentAbort, { once: true });
+      const fetchTimeout = setTimeout(
+        () => timeoutCtrl.abort(),
+        FIRST_SENTENCE_SOFT_WARN_MS
+      );
 
       try {
         const res = await fetch("/api/tts", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ text, language }),
-          signal,
+          signal: timeoutCtrl.signal,
         });
 
         const rttMs = Math.round(performance.now() - t0);
@@ -327,6 +342,8 @@ export function useVoice(): VoiceProvider {
       } catch {
         return null;
       } finally {
+        clearTimeout(fetchTimeout);
+        signal.removeEventListener("abort", onParentAbort);
         if (warnTimer) clearTimeout(warnTimer);
       }
     },
@@ -362,6 +379,46 @@ export function useVoice(): VoiceProvider {
   useEffect(() => {
     pumpRef.current = pumpPrefetch;
   }, [pumpPrefetch]);
+
+  const speakWithSpeechSynthesis = useCallback(
+    (
+      text: string,
+      language: VoiceLanguage,
+      sessionId: number
+    ): Promise<boolean> => {
+      return new Promise((resolve) => {
+        if (
+          typeof window === "undefined" ||
+          !("speechSynthesis" in window) ||
+          sessionIdRef.current !== sessionId ||
+          cancelledVoiceRef.current
+        ) {
+          resolve(false);
+          return;
+        }
+        try {
+          const synth = window.speechSynthesis;
+          const utterance = new SpeechSynthesisUtterance(text);
+          utterance.lang = language === "hi" ? "hi-IN" : "en-IN";
+          utterance.rate = 0.95;
+          const voices = synth.getVoices();
+          const preferred = voices.find((v) =>
+            language === "hi"
+              ? v.lang.toLowerCase().startsWith("hi")
+              : v.lang.toLowerCase().startsWith("en-in") ||
+                v.lang.toLowerCase().startsWith("en")
+          );
+          if (preferred) utterance.voice = preferred;
+          utterance.onend = () => resolve(true);
+          utterance.onerror = () => resolve(false);
+          synth.speak(utterance);
+        } catch {
+          resolve(false);
+        }
+      });
+    },
+    []
+  );
 
   const playBuffer = useCallback(
     (audioBuf: AudioBuffer, sessionId: number): Promise<void> => {
@@ -430,15 +487,17 @@ export function useVoice(): VoiceProvider {
           }
 
           if (!result) {
-            delayedCountRef.current += 1;
             if (cursorIdx === 0) {
-              setVoiceUnavailable(true);
+              setIsPreparing(false);
+              setIsSpeaking(true);
             }
-            if (delayedCountRef.current > 2) {
-              if (process.env.NODE_ENV !== "production") {
-                console.warn("[voice] >2 sentences failed/delayed; stopping voice for this reply.");
-              }
-              break;
+            const spokeFallback = await speakWithSpeechSynthesis(
+              item.text,
+              streamLangRef.current,
+              sessionId
+            );
+            if (!spokeFallback && cursorIdx === 0) {
+              setVoiceUnavailable(true);
             }
             cursorIdx += 1;
             continue;
@@ -503,7 +562,14 @@ export function useVoice(): VoiceProvider {
         }
       }
     },
-    [ensureAudioGraph, playBuffer, pumpPrefetch, startMeter, stopMeter]
+    [
+      ensureAudioGraph,
+      playBuffer,
+      pumpPrefetch,
+      speakWithSpeechSynthesis,
+      startMeter,
+      stopMeter,
+    ]
   );
 
   const startStreamSession = useCallback(
