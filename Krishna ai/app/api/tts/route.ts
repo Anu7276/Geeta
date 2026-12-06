@@ -17,11 +17,17 @@ export async function POST(req: Request): Promise<Response> {
     return Response.json({ error: "Forbidden." }, { status: 403 });
   }
   const ip = getClientIp(req);
-  const rate = checkRateLimit("tts", ip, TTS_LIMITS);
+  const rateLang = req.headers
+    .get("accept-language")
+    ?.toLowerCase()
+    .includes("hi")
+    ? "hi"
+    : "en";
+  const rate = await checkRateLimit("tts", ip, TTS_LIMITS);
   if (!rate.allowed) {
     return Response.json(
-      { error: getFriendlyRateLimitMessage("en", rate.reason) },
-      { status: 429 }
+      { error: getFriendlyRateLimitMessage(rateLang, rate.reason) },
+      { status: rate.status ?? 429 }
     );
   }
 

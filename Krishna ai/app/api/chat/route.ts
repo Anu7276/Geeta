@@ -197,9 +197,12 @@ export async function POST(req: Request): Promise<Response> {
       .includes("hi")
       ? "hi"
       : "en";
-    const rate = checkRateLimit("chat", clientIp, CHAT_LIMITS);
+    const rate = await checkRateLimit("chat", clientIp, CHAT_LIMITS);
     if (!rate.allowed) {
-      return jsonError(getFriendlyRateLimitMessage(rateLang, rate.reason), 429);
+      return jsonError(
+        getFriendlyRateLimitMessage(rateLang, rate.reason),
+        rate.status ?? 429
+      );
     }
 
   let rawBody: unknown;

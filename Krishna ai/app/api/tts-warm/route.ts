@@ -8,16 +8,22 @@ import { warmEdgeTts } from "@/lib/tts";
 
 const WARM_LIMITS = { maxPerMinute: 20, maxPerDay: 200 };
 
-function handleWarm(req: Request): Response {
+async function handleWarm(req: Request): Promise<Response> {
   if (isSuspiciousBotRequest(req)) {
     return Response.json({ error: "Forbidden." }, { status: 403 });
   }
   const ip = getClientIp(req);
-  const rate = checkRateLimit("tts-warm", ip, WARM_LIMITS);
+  const rateLang = req.headers
+    .get("accept-language")
+    ?.toLowerCase()
+    .includes("hi")
+    ? "hi"
+    : "en";
+  const rate = await checkRateLimit("tts-warm", ip, WARM_LIMITS);
   if (!rate.allowed) {
     return Response.json(
-      { error: getFriendlyRateLimitMessage("en", rate.reason) },
-      { status: 429 }
+      { error: getFriendlyRateLimitMessage(rateLang, rate.reason) },
+      { status: rate.status ?? 429 }
     );
   }
   void warmEdgeTts();

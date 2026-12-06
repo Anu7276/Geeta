@@ -1,3 +1,6 @@
+import { Ratelimit } from "@upstash/ratelimit";
+import { Redis } from "@upstash/redis";
+
 export type RateLimitLanguage = "en" | "hi";
 
 const MINUTE_WINDOW_MS = 60_000;
@@ -8,7 +11,54 @@ interface IpBucketState {
   dayTimestamps: number[];
 }
 
-const buckets = new Map<string, Map<string, IpBucketState>>();
+const memoryBuckets = new Map<string, Map<string, IpBucketState>>();
+
+let cachedRedis: Redis | null | undefined;
+const upstashLimiters = new Map<
+  string,
+  { minute: Ratelimit; day: Ratelimit }
+>();
+
+function getRedisClient(): Redis | null {
+  if (cachedRedis !== undefined) {
+    return cachedRedis;
+  }
+  const url = process.env.UPSTASH_REDIS_REST_URL?.trim();
+  const token = process.env.UPSTASH_REDIS_REST_TOKEN?.trim();
+  if (!url || !token) {
+    cachedRedis = null;
+    return null;
+  }
+  cachedRedis = new Redis({ url, token });
+  return cachedRedis;
+}
+
+function getUpstashPair(
+  bucketName: string,
+  limits: { maxPerMinute: number; maxPerDay: number }
+): { minute: Ratelimit; day: Ratelimit } | null {
+  const redis = getRedisClient();
+  if (!redis) return null;
+
+  const key = `${bucketName}:${limits.maxPerMinute}:${limits.maxPerDay}`;
+  const existing = upstashLimiters.get(key);
+  if (existing) return existing;
+
+  const pair = {
+    minute: new Ratelimit({
+      redis,
+      limiter: Ratelimit.slidingWindow(limits.maxPerMinute, "1 m"),
+      prefix: `rl:${bucketName}:m`,
+    }),
+    day: new Ratelimit({
+      redis,
+      limiter: Ratelimit.slidingWindow(limits.maxPerDay, "1 d"),
+      prefix: `rl:${bucketName}:d`,
+    }),
+  };
+  upstashLimiters.set(key, pair);
+  return pair;
+}
 
 export function getClientIp(req: Request): string {
   const forwarded = req.headers.get("x-forwarded-for");
@@ -21,16 +71,16 @@ export function getClientIp(req: Request): string {
   return "unknown";
 }
 
-export function checkRateLimit(
+function checkMemoryRateLimit(
   bucketName: string,
   ip: string,
   limits: { maxPerMinute: number; maxPerDay: number },
   now = Date.now()
-): { allowed: boolean; reason?: "minute" | "day" } {
-  let bucket = buckets.get(bucketName);
+): { allowed: boolean; status?: 429; reason?: "minute" | "day" } {
+  let bucket = memoryBuckets.get(bucketName);
   if (!bucket) {
     bucket = new Map();
-    buckets.set(bucketName, bucket);
+    memoryBuckets.set(bucketName, bucket);
   }
 
   const state = bucket.get(ip) ?? { minuteTimestamps: [], dayTimestamps: [] };
@@ -42,18 +92,17 @@ export function checkRateLimit(
 
   if (state.minuteTimestamps.length >= limits.maxPerMinute) {
     bucket.set(ip, state);
-    return { allowed: false, reason: "minute" };
+    return { allowed: false, status: 429, reason: "minute" };
   }
   if (state.dayTimestamps.length >= limits.maxPerDay) {
     bucket.set(ip, state);
-    return { allowed: false, reason: "day" };
+    return { allowed: false, status: 429, reason: "day" };
   }
 
   state.minuteTimestamps.push(now);
   state.dayTimestamps.push(now);
   bucket.set(ip, state);
 
-  // Prune stale IPs to bound memory
   if (bucket.size > 2000) {
     for (const [k, v] of bucket) {
       const activeDay = v.dayTimestamps.filter((t) => t > dayStart);
@@ -69,10 +118,52 @@ export function checkRateLimit(
   return { allowed: true };
 }
 
+export async function checkRateLimit(
+  bucketName: string,
+  ip: string,
+  limits: { maxPerMinute: number; maxPerDay: number }
+): Promise<{
+  allowed: boolean;
+  status?: 429 | 503;
+  reason?: "minute" | "day" | "unavailable";
+}> {
+  const pair = getUpstashPair(bucketName, limits);
+  if (!pair) {
+    if (process.env.NODE_ENV === "production") {
+      return { allowed: false, status: 503, reason: "unavailable" };
+    }
+    return checkMemoryRateLimit(bucketName, ip, limits);
+  }
+
+  try {
+    const [minRes, dayRes] = await Promise.all([
+      pair.minute.limit(ip),
+      pair.day.limit(ip),
+    ]);
+    if (!minRes.success) {
+      return { allowed: false, status: 429, reason: "minute" };
+    }
+    if (!dayRes.success) {
+      return { allowed: false, status: 429, reason: "day" };
+    }
+    return { allowed: true };
+  } catch {
+    if (process.env.NODE_ENV === "production") {
+      return { allowed: false, status: 503, reason: "unavailable" };
+    }
+    return checkMemoryRateLimit(bucketName, ip, limits);
+  }
+}
+
 export function getFriendlyRateLimitMessage(
   language: RateLimitLanguage,
-  reason: "minute" | "day" = "minute"
+  reason: "minute" | "day" | "unavailable" = "minute"
 ): string {
+  if (reason === "unavailable") {
+    return language === "hi"
+      ? "मित्र, सेवा अस्थायी रूप से अनुपलब्ध है। कृपया थोड़ी देर बाद प्रयास करें।"
+      : "My friend, the service is temporarily unavailable. Please try again shortly.";
+  }
   if (language === "hi") {
     return reason === "day"
       ? "मित्र, आज के लिए बहुत सारे संदेश हो गए हैं। कृपया कल फिर से बात करें।"
@@ -91,7 +182,6 @@ export function isSuspiciousBotRequest(req: Request): boolean {
   if (BLOCKED_BOT_UA_RE.test(ua)) {
     return true;
   }
-  // In production, reject requests with completely missing User-Agent
   if (process.env.NODE_ENV === "production" && ua.length === 0) {
     return true;
   }
