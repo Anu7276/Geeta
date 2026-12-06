@@ -9,7 +9,8 @@
     "lint": "eslint",
     "check-knowledge": "node scripts/check-knowledge.mjs",
     "test-phases": "node scripts/test-phases.mjs",
-    "eval": "node scripts/eval.mjs"
+    "eval": "node scripts/eval.mjs",
+    "eval:prod": "node scripts/eval.mjs"
   },
   "dependencies": {
     "@google/genai": "^3.6.1",
