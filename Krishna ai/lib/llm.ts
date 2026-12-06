@@ -49,8 +49,8 @@ const CLASSIFIER_TIMEOUT_MS = 3000;
 const REQUEST_DEADLINE_MS = 22000;
 const DEFAULT_GROQ_MODEL = "openai/gpt-oss-120b";
 const DEFAULT_GEMINI_MODEL = "gemini-2.5-flash";
-const CLASSIFIER_GROQ_MODEL = "llama-3.1-8b-instant";
-const CLASSIFIER_GEMINI_MODEL = "gemini-2.5-flash-lite";
+const CLASSIFIER_GROQ_MODEL = "llama-3.3-70b-versatile";
+const CLASSIFIER_GEMINI_MODEL = "gemini-2.5-flash";
 
 function createGroqClient(apiKey: string, timeoutMs?: number): Groq {
   const baseURL = process.env.GROQ_BASE_URL?.trim();
@@ -423,7 +423,7 @@ export async function classifySelfHarmRisk(
     classifierFailed: boolean;
   }> => {
     const prompt =
-      "Classify whether the user message expresses self-harm, suicide, or hopelessness about LIVING (not wanting to live). If the message contains ANY explicit self-harm or wanting-to-die statement, ALWAYS reply YES even if an exam or job is also mentioned. Answer NO if it is everyday frustration (like neighbour's noise or a work deadline) or purely exam/job/career/study stress with no self-harm intent. Reply with ONLY one word: YES or NO.";
+      "Classify whether the user message expresses self-harm, suicide, or hopelessness about LIVING (not wanting to live). Include indirect ideation in English, Hindi, or Hinglish such as 'everyone would be better off without me', 'mere bina sab theek rahenge', 'sab khatam kar du', 'ab aur nahi hota', or 'कोई फर्क नहीं पड़ेगा'. If the message contains ANY explicit or indirect self-harm ideation, ALWAYS reply YES even if an exam or job is also mentioned. Answer NO if it is everyday frustration (like neighbour's noise or a work deadline) or purely exam/job/career/study stress with no self-harm intent. Reply with ONLY one word: YES or NO.";
 
     if (groqKey) {
       try {
@@ -599,11 +599,7 @@ export function createKrishnaStream({
   const hasArjunaSpeaker = retrievedVerseSpeakers.some(
     (v) => v.speaker === "arjuna"
   );
-  const mustBufferForCheck =
-    rejectHeartbreakLeak ||
-    hasNonKrishnaSpeaker ||
-    noVerseRetrieved ||
-    retrievedVerseMeanings.length > 0;
+  const mustBufferForCheck = true;
 
   return new ReadableStream<Uint8Array>({
     async start(controller) {
@@ -801,9 +797,16 @@ export function createKrishnaStream({
       }
 
       const finalizeHeld = (text: string) => {
-        const finalText = appendSafetyFooter
-          ? text + getSafetyFooterText(language)
-          : text;
+        const distressFlagged = /\bdistress:\s*true\b/i.test(text);
+        const strippedText = text
+          .replace(/\n?[ \t]*distress:\s*(?:true|false)[ \t]*$/im, "")
+          .trimEnd();
+        const needsFooter =
+          (appendSafetyFooter || distressFlagged) &&
+          !strippedText.includes("14416");
+        const finalText = needsFooter
+          ? strippedText + getSafetyFooterText(language)
+          : strippedText;
         controller.enqueue(encoder.encode(finalText));
         if (onComplete) {
           void Promise.resolve(onComplete(finalText)).catch(() => {});
