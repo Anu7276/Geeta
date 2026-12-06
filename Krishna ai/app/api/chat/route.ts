@@ -184,6 +184,7 @@ const PRACTICAL_ANGLES = [
 ] as const;
 
 export async function POST(req: Request): Promise<Response> {
+  const reqStartMs = performance.now();
   try {
     void warmEdgeTts();
     if (isSuspiciousBotRequest(req)) {
@@ -261,6 +262,7 @@ export async function POST(req: Request): Promise<Response> {
   let allowedVerseKeys: Set<string> = new Set();
   let rejectHeartbreakLeak = false;
   let retrievedVerseSpeakers: Array<{ key: string; speaker: string }> = [];
+  let retrievedVerseScoreLogs: string[] = [];
   let noVerseRetrieved = false;
   let retrievedVerseMeanings: string[] = [];
 
@@ -299,6 +301,9 @@ export async function POST(req: Request): Promise<Response> {
       key: `${v.chapter}:${v.verse}`,
       speaker: v.speaker ?? "krishna",
     }));
+    retrievedVerseScoreLogs = retrieved.verseScores.map(
+      (s) => `${s.key}:${s.score}`
+    );
     noVerseRetrieved = retrieved.verses.length === 0;
     retrievedVerseMeanings = retrieved.verses
       .map((v) => (language === "hi" ? v.meaning_hi : v.meaning_en))
@@ -329,8 +334,9 @@ export async function POST(req: Request): Promise<Response> {
     rejectHeartbreakLeak = !isHeartbreakTopic;
   }
 
+  const prepMs = Math.round(performance.now() - reqStartMs);
   console.info(
-    `[api/chat] Phase=${phase} (${reason}) crisis=${isCrisis} followUp=${isFollowUp} excludedVerses=${usedVerseKeys.size}`
+    `[api/chat] phase=${phase} reason=${reason} crisis=${isCrisis} followUp=${isFollowUp} verses=${retrievedVerseScoreLogs.join(",") || "none"} prepMs=${prepMs}`
   );
   const stream = createKrishnaStream({
     messages,

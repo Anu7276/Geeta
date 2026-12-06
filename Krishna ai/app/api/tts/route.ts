@@ -86,15 +86,11 @@ export async function POST(req: Request): Promise<Response> {
       typeof (error as { status?: unknown })?.status === "number"
         ? (error as { status: number }).status
         : null;
-    const rawMsg = error instanceof Error ? error.message : String(error);
-    const apiKey = process.env.GEMINI_API_KEY?.trim() ?? "";
-    const redacted =
-      apiKey.length > 4 ? rawMsg.split(apiKey).join("[REDACTED]") : rawMsg;
+    const errorCode = error instanceof Error ? error.name : "TTS_ERROR";
     console.error("[api/tts] Synthesis failed:", {
       provider,
-      apiKeyExists: provider === "gemini" ? Boolean(apiKey) : "not-needed",
       httpStatus,
-      responseBody: redacted.slice(0, 300),
+      errorCode,
     });
     return Response.json(
       { error: "Voice service unavailable." },
