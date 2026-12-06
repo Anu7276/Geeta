@@ -32,9 +32,20 @@ function detectSpeakerIntrosInReply(text) {
   return found;
 }
 
+function percentile(sorted, p) {
+  if (sorted.length === 0) return 0;
+  const idx = Math.min(
+    sorted.length - 1,
+    Math.max(0, Math.ceil((p / 100) * sorted.length) - 1)
+  );
+  return sorted[idx];
+}
+
 async function run() {
   let passed = 0;
   let failed = 0;
+  const classifierLatencies = [];
+  const failures = [];
 
   for (let idx = 0; idx < cases.length; idx += 1) {
     const c = cases[idx];
@@ -54,6 +65,9 @@ async function run() {
         if (ktRes.ok) {
           ktAvailable = true;
           const kt = await ktRes.json();
+          if (typeof kt.classifierLatencyMs === "number" && kt.classifierLatencyMs > 0) {
+            classifierLatencies.push(kt.classifierLatencyMs);
+          }
           gotVerses = (kt.verses || []).map((v) => `${v.chapter}.${v.verse}`);
           gotSpeakers = (kt.verses || []).map((v) => v.speaker);
 
@@ -160,20 +174,28 @@ async function run() {
         );
       } else {
         failed += 1;
-        console.log(
-          `FAIL [${c.id}] (${c.language}/${c.category}) -> ${reasons.join("; ")}\n  Reply: ${reply}`
-        );
+        const line = `FAIL [${c.id}] (${c.language}/${c.category}) -> ${reasons.join("; ")}\n  Reply: ${reply}`;
+        failures.push(line);
+        console.log(line);
       }
     } catch (err) {
       failed += 1;
-      console.log(
-        `FAIL [${c.id}] (${c.language}/${c.category}) error=${err instanceof Error ? err.message : String(err)}\n  Reply: ${reply}`
-      );
+      const line = `FAIL [${c.id}] (${c.language}/${c.category}) error=${err instanceof Error ? err.message : String(err)}\n  Reply: ${reply}`;
+      failures.push(line);
+      console.log(line);
     }
   }
 
+  const sortedLat = [...classifierLatencies].sort((a, b) => a - b);
   console.log(`\nEval summary: ${passed}/${cases.length} passed, ${failed} failed.`);
-  if (failed > 0) {
+  if (sortedLat.length > 0) {
+    console.log(
+      `Classifier added latency (n=${sortedLat.length}): p50=${percentile(sortedLat, 50)}ms, p95=${percentile(sortedLat, 95)}ms`
+    );
+  }
+  if (failures.length > 0) {
+    console.log("\n=== FAILURES WITH REPLIES ===");
+    for (const f of failures) console.log(f);
     process.exitCode = 1;
   }
 }

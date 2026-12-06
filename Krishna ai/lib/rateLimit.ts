@@ -148,10 +148,8 @@ export async function checkRateLimit(
     }
     return { allowed: true };
   } catch {
-    if (process.env.NODE_ENV === "production") {
-      return { allowed: false, status: 503, reason: "unavailable" };
-    }
-    return checkMemoryRateLimit(bucketName, ip, limits);
+    // If Redis is configured but unreachable at runtime, fail closed with 503
+    return { allowed: false, status: 503, reason: "unavailable" };
   }
 }
 

@@ -14,8 +14,11 @@ export async function GET(req: Request): Promise<Response> {
   const checkSafety = searchParams.get("safety") === "1";
 
   let crisisDetected = isCrisisMessage(q);
+  let classifierLatencyMs = 0;
   if (checkSafety && !crisisDetected && needsSafetyModelCheck(q)) {
+    const t0 = performance.now();
     crisisDetected = await classifySelfHarmRisk(q);
+    classifierLatencyMs = Math.round(performance.now() - t0);
   }
 
   const result = crisisDetected
@@ -36,6 +39,7 @@ export async function GET(req: Request): Promise<Response> {
     query: q,
     language,
     crisisDetected,
+    classifierLatencyMs,
     isVague: result.isVague,
     matchedThemes: result.matchedThemes,
     knowledgeTokenEstimate: result.knowledgeTokenEstimate,

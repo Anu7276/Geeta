@@ -10,7 +10,8 @@
     "check-knowledge": "node scripts/check-knowledge.mjs",
     "test-phases": "node scripts/test-phases.mjs",
     "eval": "node scripts/eval.mjs",
-    "eval:prod": "node scripts/eval.mjs"
+    "eval:prod": "node scripts/eval.mjs",
+    "test-redis-503": "node scripts/test-redis-503.mjs"
   },
   "dependencies": {
     "@google/genai": "^3.6.1",

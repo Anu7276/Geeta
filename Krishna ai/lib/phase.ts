@@ -30,6 +30,8 @@ const CRISIS_PATTERNS = [
   /\b(end|ending) my life\b/i,
   /\bwant to die\b/i,
   /\bhurt(?:ing)? myself\b/i,
+  /\bwant to end it\b/i,
+  /\bcan'?t take this anymore\b/i,
   /\bno point\b/i,
   /\bcan'?t go on\b/i,
   /\bdon'?t want to live\b/i,
@@ -43,6 +45,7 @@ const CRISIS_PATTERNS = [
   /कोई फायदा नहीं/,
   /\bmarna chaht[ai]\b/i,
   /\bjeena nahi\b/i,
+  /\bjeene ka man+ nahi\b/i,
   /\bjaan de\b/i,
   /\bkoi fayda nahi\b/i,
 ];

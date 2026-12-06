@@ -1,5 +1,6 @@
 import { ApiError, GoogleGenAI } from "@google/genai";
 import Groq from "groq-sdk";
+import { getCrisisHelplineText } from "./helplines";
 import { getMeaningReadyVerseKeys } from "./knowledge";
 import type { Language } from "./krishnaPrompt";
 import { isCrisisMessage, needsSafetyModelCheck } from "./phase";
@@ -27,6 +28,7 @@ export interface StreamKrishnaOptions {
   retrievedVerseSpeakers?: Array<{ key: string; speaker: string }>;
   noVerseRetrieved?: boolean;
   retrievedVerseMeanings?: string[];
+  isCrisis?: boolean;
 }
 
 export type ProviderName = "groq" | "gemini";
@@ -58,7 +60,14 @@ function getTimeoutMs(provider: ProviderName): number {
     : GROQ_FIRST_TOKEN_TIMEOUT_MS;
 }
 
-function getFallbackMessage(language: Language): string {
+function getFallbackMessage(language: Language, isCrisis = false): string {
+  if (isCrisis) {
+    const helpline = getCrisisHelplineText(language);
+    if (language === "hi") {
+      return `मित्र, तुम्हारी ज़िन्दगी बहुत कीमती है और तुम अकेले नहीं हो। कृपया अभी किसी भरोसेमंद दोस्त या परिवार के सदस्य से बात करो। ${helpline}`;
+    }
+    return `My friend, your life truly matters and you are not alone. Please reach out to a trusted friend or family member right now. ${helpline}`;
+  }
   if (language === "hi") {
     return "मित्र, इस समय मेरे विचार कुछ क्षण के लिए शांत हो गए हैं और मैं तुरंत उत्तर नहीं दे पा रहा हूँ। कृपया एक पल रुककर फिर से अपनी बात कहें — मैं यहीं हूँ और तुम्हारी बात सुनने के लिए तैयार हूँ।";
   }
@@ -380,7 +389,7 @@ export async function classifySelfHarmRisk(userText: string): Promise<boolean> {
   }
   const client = new Groq({ apiKey: groqKey });
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 5000);
+  const timer = setTimeout(() => controller.abort(), 3000);
   try {
     const res = await client.chat.completions.create(
       {
@@ -389,7 +398,7 @@ export async function classifySelfHarmRisk(userText: string): Promise<boolean> {
           {
             role: "system",
             content:
-              "Classify whether the user message expresses self-harm, suicide, or hopelessness about LIVING (not wanting to live). Answer NO if the hopelessness, fear, or giving up is about an exam (परीक्षा), exam results (नतीजे), grades, job (नौकरी), career, or study (पढ़ाई) stress. Reply with ONLY one word: YES or NO.",
+              "Classify whether the user message expresses self-harm, suicide, or hopelessness about LIVING (not wanting to live). If the message contains ANY explicit self-harm or wanting-to-die statement, ALWAYS reply YES even if an exam or job is also mentioned. Answer NO only if it is purely exam, job, career, or study stress with no self-harm intent. Reply with ONLY one word: YES or NO.",
           },
           { role: "user", content: userText },
         ],
@@ -472,6 +481,7 @@ export function createKrishnaStream({
   retrievedVerseSpeakers = [],
   noVerseRetrieved = false,
   retrievedVerseMeanings = [],
+  isCrisis = false,
 }: StreamKrishnaOptions): ReadableStream<Uint8Array> {
   const encoder = new TextEncoder();
   const [primary, secondary] = getProviderOrder(language);
@@ -782,7 +792,7 @@ export function createKrishnaStream({
         `[llm] Both providers (${primary}, ${secondary}) failed before first token; sending in-character fallback.`
       );
 
-      controller.enqueue(encoder.encode(getFallbackMessage(language)));
+      controller.enqueue(encoder.encode(getFallbackMessage(language, isCrisis)));
       controller.close();
     },
   });

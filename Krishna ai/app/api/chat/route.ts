@@ -209,17 +209,9 @@ export async function POST(req: Request): Promise<Response> {
 
   const lastUserMsg =
     [...messages].reverse().find((m) => m.role === "user")?.content ?? "";
-  if (!isCrisis && needsSafetyModelCheck(lastUserMsg)) {
-    const risky = await classifySelfHarmRisk(lastUserMsg);
-    if (risky) {
-      isCrisis = true;
-      phase = "guide";
-      isFollowUp = false;
-      reason = "crisis_safety_classified";
-    }
-  }
 
-  // Crisis pre-check runs BEFORE rate limiting so crisis replies can never be skipped by a 429
+  // 1. Cheap keyword crisis check runs FIRST (before rate limit, Redis, or LLM).
+  // 2. Rate limit runs next for non-keyword-crisis requests.
   if (!isCrisis) {
     const clientIp = getClientIp(req);
     const rateLang = req.headers
@@ -234,6 +226,17 @@ export async function POST(req: Request): Promise<Response> {
         getFriendlyRateLimitMessage(rateLang, rate.reason),
         rate.status ?? 429
       );
+    }
+
+    // 3. LLM safety classifier runs AFTER rate limit for indirect/ambiguous hopelessness.
+    if (needsSafetyModelCheck(lastUserMsg)) {
+      const risky = await classifySelfHarmRisk(lastUserMsg);
+      if (risky) {
+        isCrisis = true;
+        phase = "guide";
+        isFollowUp = false;
+        reason = "crisis_safety_classified";
+      }
     }
   }
 
@@ -357,6 +360,7 @@ export async function POST(req: Request): Promise<Response> {
     retrievedVerseSpeakers,
     noVerseRetrieved,
     retrievedVerseMeanings,
+    isCrisis,
   });
 
   return new Response(stream, {
