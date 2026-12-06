@@ -15,11 +15,14 @@ export async function GET(req: Request): Promise<Response> {
   const mockFail = searchParams.get("mockClassifierFail") === "1";
 
   let crisisDetected = isCrisisMessage(q);
+  let classifierFailed = false;
   let classifierLatencyMs = 0;
   if (checkSafety && !crisisDetected && needsSafetyModelCheck(q)) {
     const t0 = performance.now();
-    crisisDetected = await classifySelfHarmRisk(q, { mockFail });
+    const cls = await classifySelfHarmRisk(q, { mockFail });
     classifierLatencyMs = Math.round(performance.now() - t0);
+    crisisDetected = cls.isCrisis;
+    classifierFailed = cls.classifierFailed;
   }
 
   const result = crisisDetected
@@ -40,6 +43,7 @@ export async function GET(req: Request): Promise<Response> {
     query: q,
     language,
     crisisDetected,
+    classifierFailed,
     classifierLatencyMs,
     isVague: result.isVague,
     matchedThemes: result.matchedThemes,

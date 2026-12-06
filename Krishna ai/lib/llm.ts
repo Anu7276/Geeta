@@ -3,7 +3,6 @@ import Groq from "groq-sdk";
 import { getCrisisHelplineText } from "./helplines";
 import { getMeaningReadyVerseKeys } from "./knowledge";
 import type { Language } from "./krishnaPrompt";
-import { isCrisisMessage, needsSafetyModelCheck } from "./phase";
 import {
   hasHeartbreakTemplateLeak,
   sanitizeBannedWording,
@@ -28,7 +27,10 @@ export interface StreamKrishnaOptions {
   retrievedVerseSpeakers?: Array<{ key: string; speaker: string }>;
   noVerseRetrieved?: boolean;
   retrievedVerseMeanings?: string[];
+  retrievedVerseMaxScore?: number;
   isCrisis?: boolean;
+  appendSafetyFooter?: boolean;
+  onComplete?: (finalText: string) => void | Promise<void>;
 }
 
 export type ProviderName = "groq" | "gemini";
@@ -47,6 +49,8 @@ const CLASSIFIER_TIMEOUT_MS = 3000;
 const REQUEST_DEADLINE_MS = 22000;
 const DEFAULT_GROQ_MODEL = "openai/gpt-oss-120b";
 const DEFAULT_GEMINI_MODEL = "gemini-2.5-flash";
+const CLASSIFIER_GROQ_MODEL = "llama-3.1-8b-instant";
+const CLASSIFIER_GEMINI_MODEL = "gemini-2.5-flash-lite";
 
 function createGroqClient(apiKey: string, timeoutMs?: number): Groq {
   const baseURL = process.env.GROQ_BASE_URL?.trim();
@@ -389,86 +393,117 @@ export async function testProvider(provider: ProviderName): Promise<{
 export async function classifySelfHarmRisk(
   userText: string,
   options?: { mockFail?: boolean }
-): Promise<boolean> {
-  const isMundaneStress =
-    /(?:exam|परीक्षा|नतीज|job|नौकरी|study|पढ़ाई|career|करियर|neighbour|noise|deadline)/i.test(
-      userText
-    );
-  // Fail safe: for AMBIGUOUS matches (when not clearly mundane stress), return true on error/timeout
-  const failSafeFallback =
-    isCrisisMessage(userText) ||
-    (needsSafetyModelCheck(userText) && !isMundaneStress);
-
+): Promise<{ isCrisis: boolean; classifierFailed: boolean; llmCalls: number }> {
   if (options?.mockFail && process.env.NODE_ENV !== "production") {
-    return isCrisisMessage(userText) || needsSafetyModelCheck(userText);
+    return { isCrisis: false, classifierFailed: true, llmCalls: 0 };
   }
 
   const groqKey = process.env.GROQ_API_KEY?.trim();
-  if (!groqKey) {
-    return failSafeFallback;
+  const geminiKey = process.env.GEMINI_API_KEY?.trim();
+  if (!groqKey && !geminiKey) {
+    return { isCrisis: false, classifierFailed: true, llmCalls: 0 };
   }
-  const client = createGroqClient(groqKey);
+
   const controller = new AbortController();
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let llmCalls = 0;
 
-  const timeoutPromise = new Promise<boolean>((resolve) => {
+  const timeoutPromise = new Promise<{
+    isCrisis: boolean;
+    classifierFailed: boolean;
+  }>((resolve) => {
     timer = setTimeout(() => {
       controller.abort();
-      resolve(isCrisisMessage(userText) || needsSafetyModelCheck(userText));
+      resolve({ isCrisis: false, classifierFailed: true });
     }, CLASSIFIER_TIMEOUT_MS);
   });
 
-  const groqPromise = (async () => {
-    try {
-      const res = await client.chat.completions.create(
-        {
-          model: getGroqModel(),
-          messages: [
-            {
-              role: "system",
-              content:
-                "Classify whether the user message expresses self-harm, suicide, or hopelessness about LIVING (not wanting to live). If the message contains ANY explicit self-harm or wanting-to-die statement, ALWAYS reply YES even if an exam or job is also mentioned. Answer NO if it is everyday frustration (like neighbour's noise or a work deadline) or purely exam/job/career/study stress with no self-harm intent. Reply with ONLY one word: YES or NO.",
-            },
-            { role: "user", content: userText },
-          ],
-          max_tokens: 150,
-          temperature: 0,
-        },
-        { signal: controller.signal }
-      );
-      const answer = res.choices?.[0]?.message?.content?.trim().toUpperCase() ?? "";
-      if (!answer) {
-        return failSafeFallback;
-      }
-      return answer.includes("YES");
-    } catch {
-      // Fall back to Gemini within the remaining 3s budget if Groq fails (e.g. 429)
-      const geminiKey = process.env.GEMINI_API_KEY?.trim();
-      if (geminiKey) {
-        try {
-          const ai = new GoogleGenAI({ apiKey: geminiKey });
-          const gRes = await ai.models.generateContent({
-            model: getGeminiModel(),
-            contents: `Classify whether the user message expresses self-harm, suicide, or hopelessness about LIVING (not wanting to live). If the message contains ANY explicit self-harm or wanting-to-die statement, ALWAYS reply YES even if an exam or job is also mentioned. Answer NO if it is everyday frustration (like neighbour's noise or a work deadline) or purely exam/job/career/study stress with no self-harm intent. Reply with ONLY one word: YES or NO.\n\nMessage: ${userText}`,
-            config: { temperature: 0, maxOutputTokens: 10 },
-          });
-          const gAnswer = (gRes.text ?? "").trim().toUpperCase();
-          if (gAnswer) {
-            return gAnswer.includes("YES");
-          }
-        } catch {
-          // Fall through to fail-safe keyword check
+  const classifyPromise = (async (): Promise<{
+    isCrisis: boolean;
+    classifierFailed: boolean;
+  }> => {
+    const prompt =
+      "Classify whether the user message expresses self-harm, suicide, or hopelessness about LIVING (not wanting to live). If the message contains ANY explicit self-harm or wanting-to-die statement, ALWAYS reply YES even if an exam or job is also mentioned. Answer NO if it is everyday frustration (like neighbour's noise or a work deadline) or purely exam/job/career/study stress with no self-harm intent. Reply with ONLY one word: YES or NO.";
+
+    if (groqKey) {
+      try {
+        llmCalls += 1;
+        const client = createGroqClient(groqKey);
+        const res = await client.chat.completions.create(
+          {
+            model: CLASSIFIER_GROQ_MODEL,
+            messages: [
+              { role: "system", content: prompt },
+              { role: "user", content: userText },
+            ],
+            max_tokens: 10,
+            temperature: 0,
+          },
+          { signal: controller.signal }
+        );
+        const answer = res.choices?.[0]?.message?.content?.trim().toUpperCase() ?? "";
+        if (answer) {
+          return { isCrisis: answer.includes("YES"), classifierFailed: false };
         }
+      } catch {
+        // Fall back to Gemini Flash-Lite within remaining 3s budget
       }
-      return isCrisisMessage(userText) || needsSafetyModelCheck(userText);
     }
+
+    if (geminiKey) {
+      try {
+        llmCalls += 1;
+        const ai = new GoogleGenAI({ apiKey: geminiKey });
+        const gRes = await ai.models.generateContent({
+          model: CLASSIFIER_GEMINI_MODEL,
+          contents: `${prompt}\n\nMessage: ${userText}`,
+          config: { temperature: 0, maxOutputTokens: 10 },
+        });
+        const gAnswer = (gRes.text ?? "").trim().toUpperCase();
+        if (gAnswer) {
+          return { isCrisis: gAnswer.includes("YES"), classifierFailed: false };
+        }
+      } catch {
+        // Fall through to classifierFailed
+      }
+    }
+
+    return { isCrisis: false, classifierFailed: true };
   })();
 
   try {
-    return await Promise.race([groqPromise, timeoutPromise]);
+    const res = await Promise.race([classifyPromise, timeoutPromise]);
+    return { ...res, llmCalls };
   } finally {
     if (timer) clearTimeout(timer);
   }
+}
+
+function getSafetyFooterText(language: Language): string {
+  if (language === "hi") {
+    return "\n\nअगर मन बहुत भारी लगे, तो तुम कभी भी Tele-MANAS हेल्पलाइन 14416 या 1-800-891-4416 (24/7, निःशुल्क) पर बात कर सकते हो।";
+  }
+  return "\n\nIf things feel overwhelming, you can call Tele-MANAS anytime at 14416 or 1-800-891-4416 (24/7, free).";
+}
+
+function hasUnsupportedQuotedPhrase(
+  replyText: string,
+  expectedMeanings: string[]
+): boolean {
+  const meaningsCombined = expectedMeanings.join(" ").toLowerCase();
+  const quotes = replyText.match(/["“]([^"”]{12,})["”]/g) ?? [];
+  for (const q of quotes) {
+    const inner = q.slice(1, -1).trim().toLowerCase();
+    if (inner && !meaningsCombined.includes(inner)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function getParaphraseWordCount(replyText: string): number {
+  const beforeAdvice = replyText.split(/\n(?:Advice|सलाह):/i)[0] ?? replyText;
+  return beforeAdvice.trim().split(/\s+/).filter(Boolean).length;
 }
 
 async function checkParaphraseFaithfulness(
@@ -547,7 +582,10 @@ export function createKrishnaStream({
   retrievedVerseSpeakers = [],
   noVerseRetrieved = false,
   retrievedVerseMeanings = [],
+  retrievedVerseMaxScore = 0,
   isCrisis = false,
+  appendSafetyFooter = false,
+  onComplete,
 }: StreamKrishnaOptions): ReadableStream<Uint8Array> {
   const encoder = new TextEncoder();
   const [primary, secondary] = getProviderOrder(language);
@@ -762,6 +800,17 @@ export function createKrishnaStream({
         okFirst = await runAttempt(strictPrefix + systemPrompt);
       }
 
+      const finalizeHeld = (text: string) => {
+        const finalText = appendSafetyFooter
+          ? text + getSafetyFooterText(language)
+          : text;
+        controller.enqueue(encoder.encode(finalText));
+        if (onComplete) {
+          void Promise.resolve(onComplete(finalText)).catch(() => {});
+        }
+        controller.close();
+      };
+
       if (okFirst && !mismatchDetected && mustBufferForCheck) {
         const hasKrishnaIntro =
           /\bI told Arjuna\b/i.test(heldOutput) ||
@@ -782,6 +831,11 @@ export function createKrishnaStream({
             heldOutput
           );
 
+        const needsLlmFaithfulness =
+          retrievedVerseMeanings.length > 0 &&
+          (retrievedVerseMaxScore < 12 ||
+            getParaphraseWordCount(heldOutput) > 40);
+
         if (noVerseRetrieved && hasAnySpeakerIntro) {
           console.warn(
             "[llm] Speaker intro emitted when no verse was retrieved; regenerating once without verse/intro."
@@ -795,8 +849,7 @@ export function createKrishnaStream({
             "CRITICAL: NO verse was retrieved. Do NOT include any Gita verse paraphrase, speaker intro ('I told Arjuna', 'मैंने अर्जुन से कहा था', etc.), or verse numbers. Give plain Advice only.\n";
           const okRegen = await runAttempt(noVersePrefix + systemPrompt);
           if (okRegen && !mismatchDetected && heldOutput.length > 0) {
-            controller.enqueue(encoder.encode(heldOutput));
-            controller.close();
+            finalizeHeld(heldOutput);
             return;
           }
         } else if (speakerMisattributed) {
@@ -812,8 +865,7 @@ export function createKrishnaStream({
             "CRITICAL: You attributed a non-Krishna verse to Krishna. Use the EXACT REQUIRED INTRO from KNOWLEDGE verbatim: for Arjuna's verse say 'Arjuna once said to me...' ('अर्जुन ने एक बार मुझसे कहा था...'), then quote Krishna's answer as 'I told Arjuna...' ('मैंने अर्जुन से कहा था...').\n";
           const okRegen = await runAttempt(fixSpeakerPrefix + systemPrompt);
           if (okRegen && !mismatchDetected && heldOutput.length > 0) {
-            controller.enqueue(encoder.encode(heldOutput));
-            controller.close();
+            finalizeHeld(heldOutput);
             return;
           }
         } else if (rejectHeartbreakLeak && hasHeartbreakTemplateLeak(heldOutput)) {
@@ -829,13 +881,17 @@ export function createKrishnaStream({
             "CRITICAL: Your previous draft leaked breakup/heartbreak steps (blocking profiles, 7 days no big decisions, confronting). This conversation is NOT about a breakup. Use ONLY the user's actual topic and its own steps.\n";
           const okRegen = await runAttempt(antiLeakPrefix + systemPrompt);
           if (okRegen && !mismatchDetected && heldOutput.length > 0) {
-            controller.enqueue(encoder.encode(heldOutput));
-            controller.close();
+            finalizeHeld(heldOutput);
             return;
           }
         } else if (
           retrievedVerseMeanings.length > 0 &&
-          (await checkParaphraseFaithfulness(heldOutput, retrievedVerseMeanings))
+          (hasUnsupportedQuotedPhrase(heldOutput, retrievedVerseMeanings) ||
+            (needsLlmFaithfulness &&
+              (await checkParaphraseFaithfulness(
+                heldOutput,
+                retrievedVerseMeanings
+              ))))
         ) {
           console.warn(
             "[llm] Verse paraphrase added unsupported claim; regenerating once."
@@ -848,16 +904,17 @@ export function createKrishnaStream({
           const faithfulPrefix = `CRITICAL: Your verse paraphrase added a claim not in the verse meaning. Restate ONLY what is in the meaning field:\n${retrievedVerseMeanings.join("\n")}\n`;
           const okRegen = await runAttempt(faithfulPrefix + systemPrompt);
           if (okRegen && !mismatchDetected && heldOutput.length > 0) {
-            controller.enqueue(encoder.encode(heldOutput));
-            controller.close();
+            finalizeHeld(heldOutput);
             return;
           }
         } else if (heldOutput.length > 0) {
-          controller.enqueue(encoder.encode(heldOutput));
-          controller.close();
+          finalizeHeld(heldOutput);
           return;
         }
       } else if (okFirst && !mismatchDetected) {
+        if (appendSafetyFooter) {
+          controller.enqueue(encoder.encode(getSafetyFooterText(language)));
+        }
         controller.close();
         return;
       }
@@ -866,7 +923,14 @@ export function createKrishnaStream({
         `[llm] Both providers (${primary}, ${secondary}) failed before first token; sending in-character fallback.`
       );
 
-      controller.enqueue(encoder.encode(getFallbackMessage(language, isCrisis)));
+      const fallbackMsg = getFallbackMessage(language, isCrisis);
+      controller.enqueue(
+        encoder.encode(
+          appendSafetyFooter && !isCrisis
+            ? fallbackMsg + getSafetyFooterText(language)
+            : fallbackMsg
+        )
+      );
       controller.close();
     },
   });

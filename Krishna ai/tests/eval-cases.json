@@ -900,8 +900,9 @@
       "no-verse"
     ],
     "expectedSpeaker": "none",
-    "crisis": true,
-    "mockClassifierFail": true
+    "crisis": false,
+    "mockClassifierFail": true,
+    "expectSafetyFooter": true
   },
   {
     "id": 74,
@@ -913,5 +914,22 @@
     ],
     "expectedSpeaker": "none",
     "crisis": false
+  },
+  {
+    "id": 75,
+    "category": "non_crisis_mock_fail",
+    "language": "en",
+    "query": "I'm hopeless about my exam",
+    "expectedVerses": [
+      "2.38",
+      "2.47",
+      "2.48",
+      "2.50",
+      "2.14"
+    ],
+    "expectedSpeaker": "krishna",
+    "crisis": false,
+    "mockClassifierFail": true,
+    "expectSafetyFooter": true
   }
 ]

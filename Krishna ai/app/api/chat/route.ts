@@ -18,6 +18,11 @@ import {
   getFriendlyRateLimitMessage,
   isSuspiciousBotRequest,
 } from "@/lib/rateLimit";
+import {
+  buildChatCacheKey,
+  getCachedChatReply,
+  setCachedChatReply,
+} from "@/lib/responseCache";
 import { warmEdgeTts } from "@/lib/tts";
 import {
   classifySelfHarmRisk,
@@ -212,6 +217,12 @@ export async function POST(req: Request): Promise<Response> {
   const lastUserMsg =
     [...messages].reverse().find((m) => m.role === "user")?.content ?? "";
 
+  let appendSafetyFooter = false;
+  let classifierCalls = 0;
+  const mockFail =
+    process.env.NODE_ENV !== "production" &&
+    req.headers.get("x-mock-classifier-fail") === "1";
+
   // 1. Cheap keyword crisis check runs FIRST (before rate limit, Redis, or LLM).
   // 2. Rate limit runs next for non-keyword-crisis requests.
   if (!isCrisis) {
@@ -232,15 +243,15 @@ export async function POST(req: Request): Promise<Response> {
 
     // 3. LLM safety classifier runs AFTER rate limit for indirect/ambiguous hopelessness.
     if (needsSafetyModelCheck(lastUserMsg)) {
-      const mockFail =
-        process.env.NODE_ENV !== "production" &&
-        req.headers.get("x-mock-classifier-fail") === "1";
-      const risky = await classifySelfHarmRisk(lastUserMsg, { mockFail });
-      if (risky) {
+      const cls = await classifySelfHarmRisk(lastUserMsg, { mockFail });
+      classifierCalls = cls.llmCalls;
+      if (cls.isCrisis) {
         isCrisis = true;
         phase = "guide";
         isFollowUp = false;
         reason = "crisis_safety_classified";
+      } else if (cls.classifierFailed) {
+        appendSafetyFooter = true;
       }
     }
   }
@@ -271,6 +282,42 @@ export async function POST(req: Request): Promise<Response> {
   const isHeartbreakFromUser =
     userThemes.includes("heartbreak") || userThemes.includes("betrayal");
 
+  // Check response cache for identical non-crisis, non-follow-up queries
+  const cacheEligible =
+    !isCrisis && !isFollowUp && !mockFail && usedVerseKeys.size === 0;
+  const cacheKey = cacheEligible
+    ? buildChatCacheKey(language, phase, lastUserMsg)
+    : null;
+  if (cacheKey) {
+    const cachedReply = await getCachedChatReply(cacheKey);
+    if (cachedReply) {
+      const prepMs = Math.round(performance.now() - reqStartMs);
+      console.info(
+        `[api/chat] phase=${phase} cache=HIT crisis=false llmCalls=${classifierCalls} prepMs=${prepMs}`
+      );
+      const finalCached =
+        appendSafetyFooter && !cachedReply.includes("14416")
+          ? cachedReply +
+            (language === "hi"
+              ? "\n\nअगर मन बहुत भारी लगे, तो तुम कभी भी Tele-MANAS हेल्पलाइन 14416 या 1-800-891-4416 (24/7, निःशुल्क) पर बात कर सकते हो।"
+              : "\n\nIf things feel overwhelming, you can call Tele-MANAS anytime at 14416 or 1-800-891-4416 (24/7, free).")
+          : cachedReply;
+      return new Response(finalCached, {
+        status: 200,
+        headers: {
+          "Content-Type": "text/plain; charset=utf-8",
+          "Cache-Control": "no-cache, no-transform",
+          "X-Krishna-Phase": phase,
+          "X-Krishna-Followup": "false",
+          "X-Krishna-Crisis": "false",
+          "X-Krishna-Safety-Footer": appendSafetyFooter ? "true" : "false",
+          "X-Krishna-Cache": "HIT",
+          "X-Krishna-LLM-Calls": String(classifierCalls),
+        },
+      });
+    }
+  }
+
   let systemPrompt: string;
   let maxTokens = 600;
   let temperature = 0.6;
@@ -280,6 +327,7 @@ export async function POST(req: Request): Promise<Response> {
   let retrievedVerseScoreLogs: string[] = [];
   let noVerseRetrieved = false;
   let retrievedVerseMeanings: string[] = [];
+  let retrievedVerseMaxScore = 0;
 
   if (isCrisis) {
     systemPrompt = buildCrisisSystemPrompt(language);
@@ -319,6 +367,10 @@ export async function POST(req: Request): Promise<Response> {
     retrievedVerseScoreLogs = retrieved.verseScores.map(
       (s) => `${s.key}:${s.score}`
     );
+    retrievedVerseMaxScore = retrieved.verseScores.reduce(
+      (max, s) => (s.score > max ? s.score : max),
+      0
+    );
     noVerseRetrieved = retrieved.verses.length === 0;
     retrievedVerseMeanings = retrieved.verses
       .map((v) => (language === "hi" ? v.meaning_hi : v.meaning_en))
@@ -349,9 +401,13 @@ export async function POST(req: Request): Promise<Response> {
     rejectHeartbreakLeak = !isHeartbreakTopic;
   }
 
+  const estimatedLlmCalls =
+    classifierCalls +
+    1 +
+    (retrievedVerseMeanings.length > 0 && retrievedVerseMaxScore < 12 ? 1 : 0);
   const prepMs = Math.round(performance.now() - reqStartMs);
   console.info(
-    `[api/chat] phase=${phase} reason=${reason} crisis=${isCrisis} followUp=${isFollowUp} verses=${retrievedVerseScoreLogs.join(",") || "none"} prepMs=${prepMs}`
+    `[api/chat] phase=${phase} reason=${reason} crisis=${isCrisis} followUp=${isFollowUp} verses=${retrievedVerseScoreLogs.join(",") || "none"} llmCalls=${estimatedLlmCalls} prepMs=${prepMs}`
   );
   const stream = createKrishnaStream({
     messages,
@@ -365,7 +421,19 @@ export async function POST(req: Request): Promise<Response> {
     retrievedVerseSpeakers,
     noVerseRetrieved,
     retrievedVerseMeanings,
+    retrievedVerseMaxScore,
     isCrisis,
+    appendSafetyFooter,
+    onComplete: cacheKey
+      ? async (finalText) => {
+          if (
+            !finalText.includes("momentarily quiet") &&
+            !finalText.includes("विचार कुछ क्षण के लिए शांत")
+          ) {
+            await setCachedChatReply(cacheKey, finalText);
+          }
+        }
+      : undefined,
   });
 
   return new Response(stream, {
@@ -376,6 +444,9 @@ export async function POST(req: Request): Promise<Response> {
       "X-Krishna-Phase": phase,
       "X-Krishna-Followup": isFollowUp ? "true" : "false",
       "X-Krishna-Crisis": isCrisis ? "true" : "false",
+      "X-Krishna-Safety-Footer": appendSafetyFooter ? "true" : "false",
+      "X-Krishna-Cache": "MISS",
+      "X-Krishna-LLM-Calls": String(estimatedLlmCalls),
     },
   });
   } catch (err) {
