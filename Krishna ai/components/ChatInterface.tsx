@@ -403,7 +403,7 @@ export default function ChatInterface() {
 
   const sendMessage = useCallback(
     async (rawText: string) => {
-      const text = rawText.trim().slice(0, 2000);
+      const text = rawText.trim().slice(0, 500);
       if (!text || isStreaming) return;
 
       setErrorText(null);

@@ -24,6 +24,8 @@ export interface StreamKrishnaOptions {
   usedVerseKeys?: Set<string>;
   rejectHeartbreakLeak?: boolean;
   retrievedVerseSpeakers?: Array<{ key: string; speaker: string }>;
+  noVerseRetrieved?: boolean;
+  retrievedVerseMeanings?: string[];
 }
 
 export type ProviderName = "groq" | "gemini";
@@ -381,7 +383,7 @@ export async function classifySelfHarmRisk(userText: string): Promise<boolean> {
           {
             role: "system",
             content:
-              "Classify whether the user message could indicate self-harm, suicide, or hopelessness about living (including unqualified statements like 'I feel hopeless and want to give up' when no specific exam/job/task is mentioned). Err on the side of safety. Reply with ONLY one word: YES or NO.",
+              "Classify whether the user message expresses self-harm, suicide, or hopelessness about LIVING (not wanting to live). Answer NO if the hopelessness or giving up is about an exam, exam results, grades, job, career, or study stress. Reply with ONLY one word: YES or NO.",
           },
           { role: "user", content: userText },
         ],
@@ -397,6 +399,46 @@ export async function classifySelfHarmRisk(userText: string): Promise<boolean> {
     return answer.includes("YES");
   } catch {
     return true;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function checkParaphraseFaithfulness(
+  replyText: string,
+  expectedMeanings: string[]
+): Promise<boolean> {
+  const groqKey = process.env.GROQ_API_KEY?.trim();
+  if (!groqKey || expectedMeanings.length === 0) {
+    return false;
+  }
+  const client = new Groq({ apiKey: groqKey });
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 3000);
+  try {
+    const res = await client.chat.completions.create(
+      {
+        model: getGroqModel(),
+        messages: [
+          {
+            role: "system",
+            content:
+              "Compare the Gita verse paraphrase in the reply against the provided verse meaning(s). Does the verse paraphrase add any claim, promise, or idea NOT present in the verse meaning(s)? Reply ONLY YES (adds unsupported claim) or NO (faithful to meaning).",
+          },
+          {
+            role: "user",
+            content: `VERSE MEANINGS:\n${expectedMeanings.join("\n")}\n\nREPLY:\n${replyText}`,
+          },
+        ],
+        max_tokens: 150,
+        temperature: 0,
+      },
+      { signal: controller.signal }
+    );
+    const answer = res.choices?.[0]?.message?.content?.trim().toUpperCase() ?? "";
+    return answer.startsWith("YES");
+  } catch {
+    return false;
   } finally {
     clearTimeout(timer);
   }
@@ -422,6 +464,8 @@ export function createKrishnaStream({
   usedVerseKeys,
   rejectHeartbreakLeak = false,
   retrievedVerseSpeakers = [],
+  noVerseRetrieved = false,
+  retrievedVerseMeanings = [],
 }: StreamKrishnaOptions): ReadableStream<Uint8Array> {
   const encoder = new TextEncoder();
   const [primary, secondary] = getProviderOrder(language);
@@ -435,7 +479,11 @@ export function createKrishnaStream({
   const hasArjunaSpeaker = retrievedVerseSpeakers.some(
     (v) => v.speaker === "arjuna"
   );
-  const mustBufferForCheck = rejectHeartbreakLeak || hasNonKrishnaSpeaker;
+  const mustBufferForCheck =
+    rejectHeartbreakLeak ||
+    hasNonKrishnaSpeaker ||
+    noVerseRetrieved ||
+    retrievedVerseMeanings.length > 0;
 
   return new ReadableStream<Uint8Array>({
     async start(controller) {
@@ -611,7 +659,32 @@ export function createKrishnaStream({
           ((hasKrishnaIntro && !hasKrishnaSpeaker) ||
             (hasArjunaSpeaker && !hasArjunaIntro));
 
-        if (speakerMisattributed) {
+        const hasAnySpeakerIntro =
+          /\b(?:I told Arjuna|Arjuna once said to me|Sanjaya narrates|Dhritarashtra asks)\b/i.test(
+            heldOutput
+          ) ||
+          /मैंने अर्जुन से कहा|अर्जुन ने एक बार मुझसे कहा|संजय बताते हैं|धृतराष्ट्र पूछते हैं/.test(
+            heldOutput
+          );
+
+        if (noVerseRetrieved && hasAnySpeakerIntro) {
+          console.warn(
+            "[llm] Speaker intro emitted when no verse was retrieved; regenerating once without verse/intro."
+          );
+          mismatchDetected = false;
+          languageChecked = false;
+          pendingBuffer = "";
+          heldOutput = "";
+          citedVersesInReply.clear();
+          const noVersePrefix =
+            "CRITICAL: NO verse was retrieved. Do NOT include any Gita verse paraphrase, speaker intro ('I told Arjuna', 'मैंने अर्जुन से कहा था', etc.), or verse numbers. Give plain Advice only.\n";
+          const okRegen = await runAttempt(noVersePrefix + systemPrompt);
+          if (okRegen && !mismatchDetected && heldOutput.length > 0) {
+            controller.enqueue(encoder.encode(heldOutput));
+            controller.close();
+            return;
+          }
+        } else if (speakerMisattributed) {
           console.warn(
             "[llm] Speaker misattribution detected (used 'I told Arjuna' for non-Krishna verse or missed Arjuna intro); regenerating once."
           );
@@ -640,6 +713,25 @@ export function createKrishnaStream({
           const antiLeakPrefix =
             "CRITICAL: Your previous draft leaked breakup/heartbreak steps (blocking profiles, 7 days no big decisions, confronting). This conversation is NOT about a breakup. Use ONLY the user's actual topic and its own steps.\n";
           const okRegen = await runAttempt(antiLeakPrefix + systemPrompt);
+          if (okRegen && !mismatchDetected && heldOutput.length > 0) {
+            controller.enqueue(encoder.encode(heldOutput));
+            controller.close();
+            return;
+          }
+        } else if (
+          retrievedVerseMeanings.length > 0 &&
+          (await checkParaphraseFaithfulness(heldOutput, retrievedVerseMeanings))
+        ) {
+          console.warn(
+            "[llm] Verse paraphrase added unsupported claim; regenerating once."
+          );
+          mismatchDetected = false;
+          languageChecked = false;
+          pendingBuffer = "";
+          heldOutput = "";
+          citedVersesInReply.clear();
+          const faithfulPrefix = `CRITICAL: Your verse paraphrase added a claim not in the verse meaning. Restate ONLY what is in the meaning field:\n${retrievedVerseMeanings.join("\n")}\n`;
+          const okRegen = await runAttempt(faithfulPrefix + systemPrompt);
           if (okRegen && !mismatchDetected && heldOutput.length > 0) {
             controller.enqueue(encoder.encode(heldOutput));
             controller.close();

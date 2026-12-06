@@ -146,6 +146,33 @@ export function buildFollowUpSystemPrompt(
     .trim();
 }
 
+const ANGLE_EXAMPLE_STEPS: Record<string, [string, string]> = {
+  reflection: [
+    "Write down two facts you know for sure versus one fear you are only guessing.",
+    "Name the exact question behind the worry in a notebook tonight.",
+  ],
+  conversation: [
+    "Ask one trusted friend or family member to listen for ten minutes today.",
+    "Share honestly what feels heaviest without asking them to fix everything.",
+  ],
+  "small action": [
+    "Pick one tiny task you can finish in five minutes right now.",
+    "Complete one small unfinished commitment you made to yourself this week.",
+  ],
+  rest: [
+    "Step outside for fresh air and a slow walk without headphones.",
+    "Drink warm water and give yourself an earlier, screen-free bedtime tonight.",
+  ],
+  service: [
+    "Do one quiet, kind act for someone at home without expecting thanks.",
+    "Help a friend, classmate, or family member with one small chore today.",
+  ],
+  study: [
+    "Open one topic and read the first two pages slowly from start to finish.",
+    "Explain one key idea out loud in your own words before moving on.",
+  ],
+};
+
 export function buildKrishnaSystemPrompt(
   language: Language,
   profile?: UserProfile,
@@ -190,7 +217,7 @@ export function buildKrishnaSystemPrompt(
       : []),
     ...(knowledge?.noVerseFits
       ? [
-          "- No unused verse fits here—teach the idea in first-person voice WITHOUT any verse number.",
+          "- NO VERSE RETRIEVED: Do NOT include any verse paraphrase, NO speaker intro, NO 'I told Arjuna' / 'मैंने अर्जुन से कहा था', and NO Gita citations. Give plain Advice only.",
         ]
       : [
           "- Cite AT MOST ONE verse from the KNOWLEDGE block below, and use it ONLY for its real meaning.",
@@ -209,10 +236,13 @@ export function buildKrishnaSystemPrompt(
 
   const screenTimerRule = knowledge?.allowScreenTimerSteps
     ? ""
-    : "   - FORBIDDEN STEPS: Do NOT suggest setting a timer (e.g. 25-minute timer) or putting the phone away, because the user did not mention screens or focus.";
+    : "   - FORBIDDEN STEPS: Do NOT suggest setting a countdown timer or putting the phone away, because the user did not mention screens or focus.";
 
+  const angleExamples = knowledge?.practicalAngle
+    ? ANGLE_EXAMPLE_STEPS[knowledge.practicalAngle]
+    : undefined;
   const angleRule = knowledge?.practicalAngle
-    ? `   - PRACTICAL ANGLE FOR THIS REPLY: ${knowledge.practicalAngle}. Frame your steps around this angle.`
+    ? `   - PRACTICAL ANGLE FOR THIS REPLY: ${knowledge.practicalAngle}. Shape your steps around this angle (example steps for ${knowledge.practicalAngle}: "${angleExamples?.[0] ?? ""}" / "${angleExamples?.[1] ?? ""}").`
     : "";
 
   const whatIsRightRules = isHeartbreak
@@ -270,8 +300,8 @@ export function buildKrishnaSystemPrompt(
     "CONVERSATION FLOW & WHAT IS RIGHT:",
     "1. THE TRUTH: state plainly what is really going on based on what they shared (without mind-reading). Never validate a bad decision to be nice.",
     knowledge?.noVerseFits
-      ? "2. FIRST-PERSON TEACHING: teach the Gita idea in your own words in first person ('I told Arjuna...' / 'मैंने अर्जुन से कहा था...') WITHOUT any verse number."
-      : "2. FIRST-PERSON TEACHING: weave at most ONE verse from KNOWLEDGE in your own words (no quotation marks), spoken as 'I told Arjuna...' / 'मैंने अर्जुन से कहा था...'.",
+      ? "2. NO VERSE SECTION: Skip Gita verses and speaker intros completely—do NOT mention Arjuna or the Gita."
+      : "2. FIRST-PERSON TEACHING: weave at most ONE verse from KNOWLEDGE in your own words (no quotation marks) using its REQUIRED INTRO verbatim.",
     ...whatIsRightRules,
     "5. CLOSING CHECK-IN: end with ONE short, warm check-in line instead of a long question (for example: 'Tell me how the first three days go, my friend.' or in Hindi 'तीन दिन बाद मुझे बताना कि कैसा रहा, मेरे दोस्त।'). Vary the wording each time—never repeat the same check-in line.",
     "6. Length: 120-220 words (up to 280 if complex). Short paragraphs. Follow-up replies must respond to what they just said without repeating earlier advice.",

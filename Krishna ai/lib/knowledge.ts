@@ -98,19 +98,20 @@ const THEME_KEYWORDS: Record<string, string[]> = {
   ],
   duty: [
     "duty", "study", "exam", "exams", "work", "job", "responsibility", "career", "college", "dharma",
-    "padhai", "pariksha", "kaam", "kartavya", "पढ़ाई", "परीक्षा", "काम", "कर्तव्य"
+    "right and wrong", "right or wrong",
+    "padhai", "pariksha", "kaam", "kartavya", "पढ़ाई", "परीक्षा", "काम", "कर्तव्य", "धर्म", "सही-गलत", "सही गलत", "क्या सही"
   ],
   discipline: [
     "discipline", "habit", "routine", "consistent", "focus", "phone", "addiction", "distracted", "binge", "sleep",
     "niyam", "aadat", "lat", "अनुशासन", "आदत", "लत"
   ],
   focus: [
-    "focus", "concentrate", "distract", "scattered", "attention", "study", "exam",
-    "dhyan", "ekagra", "bhatak", "ध्यान", "एकाग्र", "भटक"
+    "focus", "concentrate", "distract", "scattered", "attention", "study", "exam", "meditation", "wandering",
+    "dhyan", "ekagra", "bhatak", "ध्यान", "एकाग्र", "भटक", "मन भटक", "भटकना", "मेडिटेशन"
   ],
   overthinking: [
-    "overthinking", "overthink", "thoughts", "mind racing", "loop", "spiral", "replaying", "cant sleep",
-    "zyada soch", "jyada soch", "soch raha", "soch rahi", "dimag", "ज़्यादा सोच", "सोचता", "दिमाग"
+    "overthinking", "overthink", "thoughts", "mind racing", "loop", "spiral", "replaying", "cant sleep", "restless",
+    "zyada soch", "jyada soch", "soch raha", "soch rahi", "dimag", "ज़्यादा सोच", "सोचता", "दिमाग", "बेचैन", "बेचैनी", "चंचल"
   ],
   heartbreak: [
     "breakup", "broke up", "ex", "dumped", "heartbreak", "love", "relationship ended",
@@ -174,7 +175,7 @@ const SITUATION_HINTS: Record<string, string[]> = {
   procrastination: ["procrastinat", "avoiding", "delay", "taal", "lazy", "आलस्य", "टाल"],
   failure: ["fail", "failed", "rejected", "haar", "फेल", "असफल"],
   low_confidence: ["confidence", "worthless", "not good enough", "insecure", "आत्मविश्वास"],
-  overthinking_loop: ["overthink", "overthinking", "loop", "looping", "replaying", "spiral", "same thought", "zyada soch", "jyada soch", "soch raha", "soch rahi", "ज़्यादा सोच", "बार-बार सोच"],
+  overthinking_loop: ["overthink", "overthinking", "loop", "looping", "replaying", "spiral", "same thought", "zyada soch", "jyada soch", "soch raha", "soch rahi", "ज़्यादा सोच", "बार-बार सोच", "बेचैन", "बेचैनी", "मन भटक", "भटकना"],
   grief: ["died", "passed away", "grief", "loss", "शोक", "मृत्यु"]
 };
 
@@ -314,10 +315,46 @@ export interface RetrievalResult {
   matchedThemes: string[];
   characterBrief: string;
   verses: KnowledgeVerse[];
+  verseScores: Array<{ key: string; speaker: VerseSpeaker; score: number }>;
   story: KnowledgeStory | null;
   situation: KnowledgeSituation | null;
   knowledgeBlock: string;
   knowledgeTokenEstimate: number;
+}
+
+const MIN_VERSE_RELEVANCE_SCORE = 3;
+
+function expandHindiQueryForRetrieval(text: string): {
+  expandedText: string;
+  boostedVerses: Set<string>;
+  isRestlessMind: boolean;
+} {
+  const extra: string[] = [];
+  const boostedVerses = new Set<string>();
+  let isRestlessMind = false;
+
+  if (/बेचैन|बेचैनी|मन भटक|भटकता|भटकना|चंचल|restless|wandering/i.test(text)) {
+    extra.push("restless mind overthinking focus patience");
+    boostedVerses.add("6:35");
+    boostedVerses.add("6:34");
+    boostedVerses.add("6:26");
+    isRestlessMind = true;
+  }
+  if (/डर|भय|घबरा/i.test(text)) {
+    extra.push("fear anxiety");
+  }
+  if (/क्रोध|गुस्सा/i.test(text)) {
+    extra.push("anger frustration");
+  }
+  if (/सही[- ]?गलत|क्या सही|धर्म|कर्तव्य/i.test(text)) {
+    extra.push("dharma duty doubt");
+  }
+
+  return {
+    expandedText: extra.length > 0 ? `${text} ${extra.join(" ")}` : text,
+    boostedVerses,
+    isRestlessMind,
+  };
 }
 
 function estimateTokens(text: string): number {
@@ -345,6 +382,7 @@ export function retrieveKnowledge(
       matchedThemes: [],
       characterBrief: store.characterBrief,
       verses: [],
+      verseScores: [],
       story: null,
       situation: null,
       knowledgeBlock: "",
@@ -353,9 +391,11 @@ export function retrieveKnowledge(
   }
 
   globalQueryCounter += 1;
-  const matchedThemes = matchThemes(combinedText);
+  const { expandedText, boostedVerses, isRestlessMind } =
+    expandHindiQueryForRetrieval(combinedText);
+  const matchedThemes = matchThemes(expandedText);
   const themeSet = new Set(matchedThemes);
-  const lower = combinedText.toLowerCase();
+  const lower = expandedText.toLowerCase();
 
   // Pick top 1 situation
   const scoredSituations = store.situations.map((sit) => {
@@ -393,6 +433,9 @@ export function retrieveKnowledge(
       score += 2.5;
     }
     const key = `${v.chapter}:${v.verse}`;
+    if (boostedVerses.has(key)) {
+      score += key === "6:35" ? 5 : 4;
+    }
     // For heartbreak/betrayal, prefer 2.62, 2.63, 2.14, 6.5, 2.70; do not use 12.13 for breakup self-care
     const isHeartbreakOrBetrayal =
       themeSet.has("heartbreak") ||
@@ -415,12 +458,12 @@ export function retrieveKnowledge(
   });
 
   scoredVerses.sort((a, b) => b.score - a.score);
-  const topVerses = scoredVerses
-    .filter((x) => x.score > 0)
-    .slice(0, 2)
-    .map((x) => x.v);
+  const topScored = scoredVerses
+    .filter((x) => x.score >= MIN_VERSE_RELEVANCE_SCORE)
+    .slice(0, 2);
+  const topVerses = topScored.map((x) => x.v);
 
-  // Pair 6.34 (Arjuna's complaint) with 6.35 (Krishna's answer) when 6.34 is retrieved
+  // Pair 6.34 (Arjuna's complaint) with 6.35 (Krishna's answer)
   if (
     topVerses.some((v) => v.chapter === 6 && v.verse === 34) &&
     !topVerses.some((v) => v.chapter === 6 && v.verse === 35)
@@ -435,7 +478,33 @@ export function retrieveKnowledge(
         topVerses.push(v635);
       }
     }
+  } else if (
+    isRestlessMind &&
+    topVerses.some((v) => v.chapter === 6 && v.verse === 35) &&
+    !topVerses.some((v) => v.chapter === 6 && v.verse === 34) &&
+    (!excluded || !excluded.has("6:34"))
+  ) {
+    const v634 = store.verses.find(
+      (v) => v.chapter === 6 && v.verse === 34 && isVerseRetrievable(v)
+    );
+    if (v634) {
+      if (topVerses.length >= 2) {
+        topVerses[1] = v634;
+      } else {
+        topVerses.push(v634);
+      }
+    }
   }
+
+  const scoreByKey = new Map(scoredVerses.map((x) => [x.key, x.score]));
+  const verseScores = topVerses.map((v) => {
+    const key = `${v.chapter}:${v.verse}`;
+    return {
+      key,
+      speaker: (v.speaker ?? "krishna") as VerseSpeaker,
+      score: Math.round((scoreByKey.get(key) ?? 0) * 100) / 100,
+    };
+  });
 
   if (options?.recordUsage !== false) {
     for (const v of topVerses) {
@@ -498,6 +567,7 @@ export function retrieveKnowledge(
     matchedThemes,
     characterBrief: store.characterBrief,
     verses: topVerses,
+    verseScores,
     story: topStory,
     situation: topSituation,
     knowledgeBlock,

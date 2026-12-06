@@ -12,6 +12,12 @@ import {
   extractVerseKeysFromText,
 } from "@/lib/outputSanitizer";
 import { determinePhase, needsSafetyModelCheck } from "@/lib/phase";
+import {
+  checkRateLimit,
+  getClientIp,
+  getFriendlyRateLimitMessage,
+  isSuspiciousBotRequest,
+} from "@/lib/rateLimit";
 import { warmEdgeTts } from "@/lib/tts";
 import {
   classifySelfHarmRisk,
@@ -28,58 +34,10 @@ console.info("[api/chat] Startup config:", {
   geminiModel: getGeminiModel(),
 });
 
-const RATE_LIMIT_WINDOW_MS = 60_000;
-const RATE_LIMIT_MAX_REQUESTS = 20;
 const MAX_MESSAGES = 20;
-const MAX_MESSAGE_LENGTH = 2000;
+const MAX_MESSAGE_LENGTH = 500;
 const MAX_PROFILE_FIELD_LENGTH = 200;
-
-const ipRequestTimestamps = new Map<string, number[]>();
-
-function getClientIp(req: Request): string {
-  const forwardedFor = req.headers.get("x-forwarded-for");
-  if (forwardedFor) {
-    const firstIp = forwardedFor.split(",")[0]?.trim();
-    if (firstIp) {
-      return firstIp;
-    }
-  }
-
-  const realIp = req.headers.get("x-real-ip")?.trim();
-  if (realIp) {
-    return realIp;
-  }
-
-  return "unknown";
-}
-
-function isRateLimited(ip: string, now = Date.now()): boolean {
-  const windowStart = now - RATE_LIMIT_WINDOW_MS;
-  const timestamps = ipRequestTimestamps.get(ip) ?? [];
-  const recent = timestamps.filter((ts) => ts > windowStart);
-
-  if (recent.length >= RATE_LIMIT_MAX_REQUESTS) {
-    ipRequestTimestamps.set(ip, recent);
-    return true;
-  }
-
-  recent.push(now);
-  ipRequestTimestamps.set(ip, recent);
-
-  // Periodically prune stale IP entries to keep memory bounded.
-  if (ipRequestTimestamps.size > 1000) {
-    for (const [key, times] of ipRequestTimestamps) {
-      const active = times.filter((ts) => ts > windowStart);
-      if (active.length === 0) {
-        ipRequestTimestamps.delete(key);
-      } else {
-        ipRequestTimestamps.set(key, active);
-      }
-    }
-  }
-
-  return false;
-}
+const CHAT_LIMITS = { maxPerMinute: 20, maxPerDay: 200 };
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -227,9 +185,13 @@ const PRACTICAL_ANGLES = [
 
 export async function POST(req: Request): Promise<Response> {
   void warmEdgeTts();
+  if (isSuspiciousBotRequest(req)) {
+    return jsonError("Forbidden.", 403);
+  }
   const clientIp = getClientIp(req);
-  if (isRateLimited(clientIp)) {
-    return jsonError("Too many requests. Please try again in a minute.", 429);
+  const rate = checkRateLimit("chat", clientIp, CHAT_LIMITS);
+  if (!rate.allowed) {
+    return jsonError(getFriendlyRateLimitMessage("en", rate.reason), 429);
   }
 
   let rawBody: unknown;
@@ -292,6 +254,8 @@ export async function POST(req: Request): Promise<Response> {
   let allowedVerseKeys: Set<string> = new Set();
   let rejectHeartbreakLeak = false;
   let retrievedVerseSpeakers: Array<{ key: string; speaker: string }> = [];
+  let noVerseRetrieved = false;
+  let retrievedVerseMeanings: string[] = [];
 
   if (isCrisis) {
     systemPrompt = buildCrisisSystemPrompt(language);
@@ -328,6 +292,10 @@ export async function POST(req: Request): Promise<Response> {
       key: `${v.chapter}:${v.verse}`,
       speaker: v.speaker ?? "krishna",
     }));
+    noVerseRetrieved = retrieved.verses.length === 0;
+    retrievedVerseMeanings = retrieved.verses
+      .map((v) => (language === "hi" ? v.meaning_hi : v.meaning_en))
+      .filter((m): m is string => Boolean(m));
     const hasArjunaPair =
       retrievedVerseSpeakers.some((v) => v.key === "6:34") &&
       retrievedVerseSpeakers.some((v) => v.key === "6:35");
@@ -367,6 +335,8 @@ export async function POST(req: Request): Promise<Response> {
     usedVerseKeys,
     rejectHeartbreakLeak,
     retrievedVerseSpeakers,
+    noVerseRetrieved,
+    retrievedVerseMeanings,
   });
 
   return new Response(stream, {

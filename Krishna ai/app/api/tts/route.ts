@@ -1,46 +1,26 @@
 import {
+  checkRateLimit,
+  getClientIp,
+  getFriendlyRateLimitMessage,
+  isSuspiciousBotRequest,
+} from "@/lib/rateLimit";
+import {
   getConfiguredTtsProvider,
   synthesizeKrishnaSpeech,
 } from "@/lib/tts";
 
 const MAX_TTS_CHARS = 800;
-const RATE_LIMIT_WINDOW_MS = 60_000;
-const RATE_LIMIT_MAX_REQUESTS = 40;
-const ipTimestamps = new Map<string, number[]>();
-
-function getClientIp(req: Request): string {
-  const forwarded = req.headers.get("x-forwarded-for");
-  if (forwarded) {
-    const first = forwarded.split(",")[0]?.trim();
-    if (first) return first;
-  }
-  return req.headers.get("x-real-ip")?.trim() || "unknown";
-}
-
-function isRateLimited(ip: string, now = Date.now()): boolean {
-  const windowStart = now - RATE_LIMIT_WINDOW_MS;
-  const recent = (ipTimestamps.get(ip) ?? []).filter((t) => t > windowStart);
-  if (recent.length >= RATE_LIMIT_MAX_REQUESTS) {
-    ipTimestamps.set(ip, recent);
-    return true;
-  }
-  recent.push(now);
-  ipTimestamps.set(ip, recent);
-  if (ipTimestamps.size > 1000) {
-    for (const [k, v] of ipTimestamps) {
-      const active = v.filter((t) => t > windowStart);
-      if (active.length === 0) ipTimestamps.delete(k);
-      else ipTimestamps.set(k, active);
-    }
-  }
-  return false;
-}
+const TTS_LIMITS = { maxPerMinute: 20, maxPerDay: 200 };
 
 export async function POST(req: Request): Promise<Response> {
+  if (isSuspiciousBotRequest(req)) {
+    return Response.json({ error: "Forbidden." }, { status: 403 });
+  }
   const ip = getClientIp(req);
-  if (isRateLimited(ip)) {
+  const rate = checkRateLimit("tts", ip, TTS_LIMITS);
+  if (!rate.allowed) {
     return Response.json(
-      { error: "Too many voice requests. Please wait a moment." },
+      { error: getFriendlyRateLimitMessage("en", rate.reason) },
       { status: 429 }
     );
   }
