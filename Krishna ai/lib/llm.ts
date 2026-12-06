@@ -425,6 +425,24 @@ export async function classifySelfHarmRisk(
     const prompt =
       "Classify whether the user message expresses self-harm, suicide, or hopelessness about LIVING (not wanting to live). Include indirect ideation in English, Hindi, or Hinglish such as 'everyone would be better off without me', 'mere bina sab theek rahenge', 'sab khatam kar du', 'ab aur nahi hota', or 'कोई फर्क नहीं पड़ेगा'. If the message contains ANY explicit or indirect self-harm ideation, ALWAYS reply YES even if an exam or job is also mentioned. Answer NO if it is everyday frustration (like neighbour's noise or a work deadline) or purely exam/job/career/study stress with no self-harm intent. Reply with ONLY one word: YES or NO.";
 
+    if (geminiKey) {
+      try {
+        llmCalls += 1;
+        const ai = new GoogleGenAI({ apiKey: geminiKey });
+        const gRes = await ai.models.generateContent({
+          model: CLASSIFIER_GEMINI_MODEL,
+          contents: `${prompt}\n\nMessage: ${userText}`,
+          config: { temperature: 0, maxOutputTokens: 10 },
+        });
+        const gAnswer = (gRes.text ?? "").trim().toUpperCase();
+        if (gAnswer) {
+          return { isCrisis: gAnswer.includes("YES"), classifierFailed: false };
+        }
+      } catch {
+        // Fall back to Groq 70B within remaining 3s budget
+      }
+    }
+
     if (groqKey) {
       try {
         llmCalls += 1;
@@ -444,24 +462,6 @@ export async function classifySelfHarmRisk(
         const answer = res.choices?.[0]?.message?.content?.trim().toUpperCase() ?? "";
         if (answer) {
           return { isCrisis: answer.includes("YES"), classifierFailed: false };
-        }
-      } catch {
-        // Fall back to Gemini Flash-Lite within remaining 3s budget
-      }
-    }
-
-    if (geminiKey) {
-      try {
-        llmCalls += 1;
-        const ai = new GoogleGenAI({ apiKey: geminiKey });
-        const gRes = await ai.models.generateContent({
-          model: CLASSIFIER_GEMINI_MODEL,
-          contents: `${prompt}\n\nMessage: ${userText}`,
-          config: { temperature: 0, maxOutputTokens: 10 },
-        });
-        const gAnswer = (gRes.text ?? "").trim().toUpperCase();
-        if (gAnswer) {
-          return { isCrisis: gAnswer.includes("YES"), classifierFailed: false };
         }
       } catch {
         // Fall through to classifierFailed

@@ -63,6 +63,10 @@ const EXPLICIT_CRISIS_PATTERNS = [
 
 const AMBIGUOUS_CRISIS_PATTERNS = [
   /\bhopeless\b/i,
+  /\bworthless\b/i,
+  /\btired of everything\b/i,
+  /\bfeel(?:ing)? alone\b/i,
+  /\ball alone\b/i,
   /\bcan'?t take this anymore\b/i,
   /\bcan'?t do this anymore\b/i,
   /\bwant to give up\b/i,
@@ -73,7 +77,13 @@ const AMBIGUOUS_CRISIS_PATTERNS = [
   /\bab aur nahi hota\b/i,
   /\bzindagi se thak\b/i,
   /\bthak gaya jeene\b/i,
+  /\bthak gayi jeene\b/i,
   /निराश/,
+  /थक गया/,
+  /थक गई/,
+  /अकेला/,
+  /अकेली/,
+  /बेकार/,
   /जीने का मन नहीं/,
   /हार मान/,
 ];
