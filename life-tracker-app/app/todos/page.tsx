@@ -11,17 +11,6 @@ type Todo = {
     due_date: string | null;
 };
 
-async function fetchTodos() {
-    const { data, error } = await supabase
-        .from('todos')
-        .select('id, title, is_done, due_date')
-        .order('created_at', { ascending: false });
-    if (error) {
-        return { error: error.message, todos: [] as Todo[] };
-    }
-    return { error: null, todos: (data ?? []) as Todo[] };
-}
-
 export default function TodosPage() {
     const [todos, setTodos] = useState<Todo[]>([]);
     const [title, setTitle] = useState('');
@@ -29,27 +18,19 @@ export default function TodosPage() {
     const [error, setError] = useState<string | null>(null);
 
     async function load() {
-        const result = await fetchTodos();
-        if (result.error) {
-            setError(result.error);
+        const { data, error } = await supabase
+            .from('todos')
+            .select('id, title, is_done, due_date')
+            .order('created_at', { ascending: false });
+        if (error) {
+            setError(error.message);
             return;
         }
-        setTodos(result.todos);
+        setTodos((data ?? []) as Todo[]);
     }
 
     useEffect(() => {
-        let cancelled = false;
-        fetchTodos().then((result) => {
-            if (cancelled) return;
-            if (result.error) {
-                setError(result.error);
-                return;
-            }
-            setTodos(result.todos);
-        });
-        return () => {
-            cancelled = true;
-        };
+        load();
     }, []);
 
     async function addTodo() {
