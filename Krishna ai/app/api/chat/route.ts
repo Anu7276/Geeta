@@ -13,10 +13,13 @@ import {
 } from "@/lib/outputSanitizer";
 import { determinePhase, needsSafetyModelCheck } from "@/lib/phase";
 import {
+  checkDailyGlobalBudget,
   checkRateLimit,
   getClientIp,
+  getFriendlyDailyBudgetMessage,
   getFriendlyRateLimitMessage,
   isSuspiciousBotRequest,
+  recordDailyLlmCalls,
 } from "@/lib/rateLimit";
 import {
   buildChatCacheKey,
@@ -248,6 +251,11 @@ export async function POST(req: Request): Promise<Response> {
       );
     }
 
+    const budget = await checkDailyGlobalBudget();
+    if (!budget.allowed) {
+      return jsonError(getFriendlyDailyBudgetMessage(rateLang), 503);
+    }
+
     // 3. LLM safety classifier runs AFTER rate limit for indirect/ambiguous hopelessness.
     if (needsSafetyModelCheck(lastUserMsg)) {
       const cls = await classifySelfHarmRisk(lastUserMsg, { mockFail });
@@ -319,6 +327,9 @@ export async function POST(req: Request): Promise<Response> {
   if (cacheKey) {
     const cachedReply = await getCachedChatReply(cacheKey);
     if (cachedReply) {
+      if (classifierCalls > 0) {
+        void recordDailyLlmCalls(classifierCalls);
+      }
       const prepMs = Math.round(performance.now() - reqStartMs);
       console.info(
         `[api/chat] phase=${phase} cache=HIT crisis=false llmCalls=${classifierCalls} prepMs=${prepMs}`
@@ -430,6 +441,7 @@ export async function POST(req: Request): Promise<Response> {
   }
 
   const estimatedLlmCalls = classifierCalls + 1;
+  void recordDailyLlmCalls(estimatedLlmCalls);
   const prepMs = Math.round(performance.now() - reqStartMs);
   console.info(
     `[api/chat] phase=${phase} reason=${reason} crisis=${isCrisis} followUp=${isFollowUp} verses=${retrievedVerseScoreLogs.join(",") || "none"} llmCalls=${estimatedLlmCalls} prepMs=${prepMs}`

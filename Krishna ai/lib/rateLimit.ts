@@ -12,6 +12,7 @@ interface IpBucketState {
 }
 
 const memoryBuckets = new Map<string, Map<string, IpBucketState>>();
+const memoryDailyBudget = new Map<string, number>();
 
 let cachedRedis: Redis | null | undefined;
 const upstashLimiters = new Map<
@@ -184,4 +185,72 @@ export function isSuspiciousBotRequest(req: Request): boolean {
     return true;
   }
   return false;
+}
+
+export function getDailyLlmCallLimit(): number {
+  const raw = Number(process.env.DAILY_LLM_CALL_LIMIT);
+  if (Number.isFinite(raw) && raw > 0) {
+    return Math.floor(raw);
+  }
+  return 800;
+}
+
+function getDailyBudgetKey(): string {
+  return `budget:llm:${new Date().toISOString().slice(0, 10)}`;
+}
+
+export async function checkDailyGlobalBudget(): Promise<{
+  allowed: boolean;
+  count: number;
+  limit: number;
+}> {
+  const limit = getDailyLlmCallLimit();
+  const threshold = limit * 0.9;
+  const key = getDailyBudgetKey();
+  const redis = getRedisClient();
+
+  if (!redis) {
+    if (process.env.NODE_ENV === "production") {
+      return { allowed: false, count: limit, limit };
+    }
+    const count = memoryDailyBudget.get(key) ?? 0;
+    return { allowed: count <= threshold, count, limit };
+  }
+
+  try {
+    const raw = await redis.get<number>(key);
+    const count = typeof raw === "number" ? raw : Number(raw ?? 0) || 0;
+    return { allowed: count <= threshold, count, limit };
+  } catch {
+    return { allowed: false, count: limit, limit };
+  }
+}
+
+export async function recordDailyLlmCalls(calls: number): Promise<void> {
+  if (calls <= 0) return;
+  const key = getDailyBudgetKey();
+  const redis = getRedisClient();
+
+  if (!redis) {
+    const current = memoryDailyBudget.get(key) ?? 0;
+    memoryDailyBudget.set(key, current + calls);
+    return;
+  }
+
+  try {
+    const next = await redis.incrby(key, calls);
+    if (next <= calls) {
+      await redis.expire(key, 86_400);
+    }
+  } catch {
+    // Best-effort counter update; never fail the user response here.
+  }
+}
+
+export function getFriendlyDailyBudgetMessage(
+  language: RateLimitLanguage
+): string {
+  return language === "hi"
+    ? "मित्र, आज के लिए सेवा की सीमा पूरी हो गई है। कृपया थोड़ी देर बाद फिर से आएं।"
+    : "My friend, today's capacity has been reached. Please come back later.";
 }
