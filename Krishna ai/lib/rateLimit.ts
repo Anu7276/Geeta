@@ -16,9 +16,9 @@ export function getTrialRateLimits(): RateLimitsConfig {
   const rawDaily = Number(process.env.TRIAL_RATE_LIMIT_DAILY);
   return {
     maxPerHour:
-      Number.isFinite(rawHourly) && rawHourly > 0 ? Math.floor(rawHourly) : 40,
+      Number.isFinite(rawHourly) && rawHourly > 0 ? Math.floor(rawHourly) : 10,
     maxPerDay:
-      Number.isFinite(rawDaily) && rawDaily > 0 ? Math.floor(rawDaily) : 160,
+      Number.isFinite(rawDaily) && rawDaily > 0 ? Math.floor(rawDaily) : 40,
   };
 }
 

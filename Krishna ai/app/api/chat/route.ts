@@ -295,6 +295,9 @@ export async function POST(req: Request): Promise<Response> {
 
   // Flagged crisis messages (keyword OR classifier): skip verse retrieval, cache, and LLM; return fixed crisis reply
   if (isCrisis) {
+    if (classifierCalls > 0) {
+      void recordDailyLlmCalls(classifierCalls);
+    }
     const prepMs = Math.round(performance.now() - reqStartMs);
     console.info(
       `[api/chat] phase=guide reason=${reason} crisis=true verses=none llmCalls=${classifierCalls} prepMs=${prepMs}`
