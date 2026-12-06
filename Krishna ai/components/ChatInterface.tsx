@@ -960,7 +960,7 @@ export default function ChatInterface() {
         <form onSubmit={handleSubmit} className="flex items-end gap-2">
           <textarea
             rows={1}
-            maxLength={2000}
+            maxLength={500}
             value={input}
             onChange={(e) => setInput(e.target.value)}
             onKeyDown={handleKeyDown}
@@ -977,6 +977,11 @@ export default function ChatInterface() {
             <Send className="h-4 w-4" />
           </button>
         </form>
+        <p className="mt-1.5 text-center text-[11px] text-[#A8B0C4]/70">
+          {language === "hi"
+            ? "शांति और मार्गदर्शन के लिए। यह पेशेवर मदद का विकल्प नहीं है।"
+            : "For reflection and calm guidance. Not a substitute for professional help."}
+        </p>
       </footer>
     </div>
   );
