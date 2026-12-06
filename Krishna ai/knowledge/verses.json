@@ -13,7 +13,7 @@
     "meaning_hi": null,
     "explanation_en": null,
     "explanation_hi": null,
-    "speaker": "sanjaya"
+    "speaker": "dhritarashtra"
   },
   {
     "chapter": 1,
@@ -381,7 +381,7 @@
     "meaning_hi": null,
     "explanation_en": null,
     "explanation_hi": null,
-    "speaker": "arjuna"
+    "speaker": "sanjaya"
   },
   {
     "chapter": 1,
@@ -397,7 +397,7 @@
     "meaning_hi": null,
     "explanation_en": null,
     "explanation_hi": null,
-    "speaker": "arjuna"
+    "speaker": "sanjaya"
   },
   {
     "chapter": 1,
@@ -774,7 +774,8 @@
     "meaning_hi": "शोक से भरकर अर्जुन अपने रथ में बैठ जाते हैं और अपना धनुष एक तरफ रख देते हैं।",
     "explanation_en": "When fear and emotional overwhelm peak, even capable people freeze; recognizing that paralysis is the first step toward clarity.",
     "explanation_hi": "जब डर और भावुकता हावी हो जाती है, तो मजबूत इंसान भी थम जाता है; इस स्थिति को पहचानना ही स्पष्टता की पहली सीढ़ी है।",
-    "speaker": "sanjaya"
+    "speaker": "sanjaya",
+    "usage_note": "Not Krishna's words: spoken by Sanjaya (narrator)."
   },
   {
     "chapter": 2,
@@ -4631,7 +4632,8 @@
     "meaning_hi": "मन बहुत चंचल, जिद्दी और हवा की तरह पकड़ से बाहर महसूस होता है।",
     "explanation_en": "Struggling with an unruly mind does not mean you are broken—even Arjuna felt that exact frustration.",
     "explanation_hi": "अगर मन काबू में नहीं आ रहा तो खुद को दोष मत दो; अर्जुन ने भी ठीक यही कठिनाई महसूस की थी।",
-    "speaker": "arjuna"
+    "speaker": "arjuna",
+    "usage_note": "Not Krishna's words: spoken by Arjuna."
   },
   {
     "chapter": 6,

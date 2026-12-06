@@ -77,8 +77,15 @@ if (!Array.isArray(verses)) {
     if (v.excluded_reason && (v.meaning_ready || v.meaning_reviewed)) {
       errors.push(`verses[${key}] has excluded_reason so meaning_ready and meaning_reviewed must be false`);
     }
-    if (!["krishna", "arjuna", "sanjaya"].includes(v.speaker)) {
+    if (!["krishna", "arjuna", "sanjaya", "dhritarashtra"].includes(v.speaker)) {
       errors.push(`verses[${key}] missing valid speaker field`);
+    }
+    if (v.speaker !== "krishna" && v.meaning_ready && v.meaning_reviewed && !v.excluded_reason) {
+      if (typeof v.usage_note !== "string" || !/not krishna'?s words/i.test(v.usage_note)) {
+        errors.push(
+          `verses[${key}] has speaker="${v.speaker}" and is retrievable without usage_note stating it is not Krishna's words`
+        );
+      }
     }
 
     if (v.meaning_ready) {
@@ -105,11 +112,23 @@ if (!Array.isArray(verses)) {
     }
   }
 
-  const retrievable = verses.filter(
-    (v) => v.meaning_ready && v.meaning_reviewed && !v.excluded_reason
-  );
-  if (retrievable.some((v) => !v.meaning_reviewed || Boolean(v.excluded_reason))) {
-    errors.push("Retrieval filter would include unreviewed or excluded verses");
+  const retrievable = verses.filter((v) => {
+    if (!v.meaning_ready || !v.meaning_reviewed || v.excluded_reason) return false;
+    if (v.speaker !== "krishna") {
+      return typeof v.usage_note === "string" && /not krishna'?s words/i.test(v.usage_note);
+    }
+    return true;
+  });
+  if (
+    retrievable.some(
+      (v) =>
+        !v.meaning_reviewed ||
+        Boolean(v.excluded_reason) ||
+        (v.speaker !== "krishna" &&
+          (typeof v.usage_note !== "string" || !/not krishna'?s words/i.test(v.usage_note)))
+    )
+  ) {
+    errors.push("Retrieval filter would include unreviewed, excluded, or unnoted non-Krishna verses");
   }
 
   console.log(

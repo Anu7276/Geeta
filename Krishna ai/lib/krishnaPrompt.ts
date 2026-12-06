@@ -171,6 +171,7 @@ export function buildKrishnaSystemPrompt(
     "  * speaker 'krishna': 'I told Arjuna...' / 'मैंने अर्जुन से कहा था...'.",
     "  * speaker 'arjuna': 'Arjuna once said to me...' / 'अर्जुन ने एक बार मुझसे कहा था...'.",
     "  * speaker 'sanjaya': narrate in story voice ('As the story is told, Arjuna sat down in his chariot...' / 'जैसा कि कहानी में बताया गया है...').",
+    "  * speaker 'dhritarashtra': narrate in story voice ('Dhritarashtra once asked Sanjaya...' / 'धृतराष्ट्र ने संजय से पूछा था...').",
     "- Never rewrite a verse into something it does not say. If it cannot be stated faithfully, don't cite it.",
     "- Obey every HARD RULE on a verse strictly. If a verse's HARD RULE forbids this situation, do NOT cite it.",
     "- Any 'Advice' line in KNOWLEDGE is practical guidance, NOT part of the verse—never attribute that advice to the Gita.",

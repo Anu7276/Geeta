@@ -10,7 +10,7 @@ export interface KnowledgeVerse {
   text_ok: boolean;
   meaning_ready: boolean;
   meaning_reviewed: boolean;
-  speaker?: "krishna" | "arjuna" | "sanjaya";
+  speaker?: "krishna" | "arjuna" | "sanjaya" | "dhritarashtra";
   usage_note?: string;
   excluded_reason?: string;
   themes: string[];
@@ -208,11 +208,25 @@ try {
   // Will retry on request if invoked during static build edge cases
 }
 
+function isVerseRetrievable(v: KnowledgeVerse): boolean {
+  if (!v.meaning_ready || !v.meaning_reviewed || v.excluded_reason) {
+    return false;
+  }
+  const speaker = v.speaker ?? "krishna";
+  if (speaker !== "krishna") {
+    return (
+      typeof v.usage_note === "string" &&
+      /not krishna'?s words/i.test(v.usage_note)
+    );
+  }
+  return true;
+}
+
 export function getMeaningReadyVerseKeys(): Set<string> {
   const store = loadStore();
   const keys = new Set<string>();
   for (const v of store.verses) {
-    if (v.meaning_ready && v.meaning_reviewed && !v.excluded_reason) {
+    if (isVerseRetrievable(v)) {
       keys.add(`${v.chapter}:${v.verse}`);
     }
   }
@@ -335,9 +349,7 @@ export function retrieveKnowledge(
   const excluded = options?.excludeVerseKeys;
   const eligibleVerses = store.verses.filter(
     (v) =>
-      v.meaning_ready &&
-      v.meaning_reviewed &&
-      !v.excluded_reason &&
+      isVerseRetrievable(v) &&
       (!excluded || !excluded.has(`${v.chapter}:${v.verse}`))
   );
 
