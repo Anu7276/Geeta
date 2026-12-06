@@ -1,10 +1,9 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { supabase } from '@/lib/supabase';
-import { addDays } from '@/lib/date';
-import { useTodayLocal } from '@/lib/useTodayLocal';
+import { todayLocal, addDays } from '@/lib/date';
 
 const OPTIONS = [1, 15, 25, 45];
 
@@ -12,23 +11,6 @@ function fmt(totalSeconds: number) {
     const m = Math.floor(totalSeconds / 60);
     const s = totalSeconds % 60;
     return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
-}
-
-async function fetchFocusTotals(today: string, yesterday: string) {
-    const { data, error } = await supabase
-        .from('focus_sessions')
-        .select('date, duration_seconds')
-        .in('date', [today, yesterday]);
-    if (error) {
-        return { error: error.message, todaySec: 0, yesterdaySec: 0 };
-    }
-    let todaySec = 0;
-    let yesterdaySec = 0;
-    (data ?? []).forEach((s) => {
-        if (s.date === today) todaySec += s.duration_seconds;
-        else yesterdaySec += s.duration_seconds;
-    });
-    return { error: null, todaySec, yesterdaySec };
 }
 
 export default function FocusPage() {
@@ -40,60 +22,50 @@ export default function FocusPage() {
     const [yesterdaySec, setYesterdaySec] = useState(0);
     const [error, setError] = useState<string | null>(null);
 
-    const today = useTodayLocal();
-    const yesterday = today ? addDays(today, -1) : null;
+    const today = todayLocal();
+    const yesterday = addDays(today, -1);
     const running = endAt !== null;
 
-    const loadTotals = useCallback(async () => {
-        if (!today || !yesterday) return;
-        const result = await fetchFocusTotals(today, yesterday);
-        if (result.error) {
-            setError(result.error);
+    async function loadTotals() {
+        const { data, error } = await supabase
+            .from('focus_sessions')
+            .select('date, duration_seconds')
+            .in('date', [today, yesterday]);
+        if (error) {
+            setError(error.message);
             return;
         }
-        setTodaySec(result.todaySec);
-        setYesterdaySec(result.yesterdaySec);
-    }, [today, yesterday]);
+        let t = 0;
+        let y = 0;
+        (data ?? []).forEach((s) => {
+            if (s.date === today) t += s.duration_seconds;
+            else y += s.duration_seconds;
+        });
+        setTodaySec(t);
+        setYesterdaySec(y);
+    }
 
     useEffect(() => {
-        if (!today || !yesterday) return;
-        let cancelled = false;
+        loadTotals();
+    }, []);
 
-        fetchFocusTotals(today, yesterday).then((result) => {
-            if (cancelled) return;
-            if (result.error) {
-                setError(result.error);
-                return;
-            }
-            setTodaySec(result.todaySec);
-            setYesterdaySec(result.yesterdaySec);
-        });
+    async function saveSession(seconds: number) {
+        if (seconds < 60) return; // ignore very short sessions
+        const { error } = await supabase
+            .from('focus_sessions')
+            .insert({ date: today, duration_seconds: seconds });
+        if (error) {
+            setError(error.message);
+            return;
+        }
+        loadTotals();
+    }
 
-        return () => {
-            cancelled = true;
-        };
-    }, [today, yesterday]);
-
-    const saveSession = useCallback(
-        async (seconds: number) => {
-            if (!today || seconds < 60) return; // ignore very short sessions
-            const { error } = await supabase
-                .from('focus_sessions')
-                .insert({ date: today, duration_seconds: seconds });
-            if (error) {
-                setError(error.message);
-                return;
-            }
-            loadTotals();
-        },
-        [today, loadTotals]
-    );
-
-    const reset = useCallback(() => {
+    function reset() {
         setStartedAt(null);
         setEndAt(null);
         setRemaining(minutes * 60);
-    }, [minutes]);
+    }
 
     // Countdown: uses the end time, so it stays correct even if the tab is in the background
     useEffect(() => {
@@ -103,14 +75,12 @@ export default function FocusPage() {
             setRemaining(left);
             if (left === 0) {
                 clearInterval(id);
-                const duration =
-                    startedAt !== null ? Math.round((endAt - startedAt) / 1000) : minutes * 60;
-                saveSession(duration);
+                saveSession(minutes * 60);
                 reset();
             }
         }, 500);
         return () => clearInterval(id);
-    }, [endAt, startedAt, minutes, saveSession, reset]);
+    }, [endAt]);
 
     function start() {
         const now = Date.now();

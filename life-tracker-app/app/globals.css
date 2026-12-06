@@ -1,26 +1,49 @@
 @import "tailwindcss";
 
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
-}
-
-@theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+  --bg: #1a120d;
+  --text: #f6ede1;
+  --muted: #bfae9f;
+  --accent: #e08a57;
+  --accent-soft: #f2c078;
+  --sage: #9db89a;
+  --glass: rgba(40, 28, 22, 0.55);
+  --glass-border: rgba(232, 220, 203, 0.18);
 }
 
 body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  background-color: var(--bg);
+  color: var(--text);
+}
+
+/* Space photo behind everything, with a dark warm overlay for readability */
+.space-bg {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  background-color: var(--bg);
+  background-image:
+    linear-gradient(rgba(26, 18, 13, 0.55), rgba(26, 18, 13, 0.85)),
+    url('/space-bg.png');
+  background-size: cover;
+  background-position: center;
+}
+
+/* Frosted-glass card */
+.glass {
+  background: var(--glass);
+  border: 1px solid var(--glass-border);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border-radius: 1.25rem;
+  box-shadow: 0 8px 30px rgba(0, 0, 0, 0.35);
+}
+
+/* Glowing accent button */
+.btn-accent {
+  background: linear-gradient(180deg, #ee9c68, #d9773f);
+  color: #1a120d;
+  font-weight: 600;
+  border-radius: 0.9rem;
+  box-shadow: 0 0 18px rgba(224, 138, 87, 0.45);
 }

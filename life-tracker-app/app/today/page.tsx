@@ -1,53 +1,51 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import Link from 'next/link';
 import { supabase } from '@/lib/supabase';
-import { useTodayLocal } from '@/lib/useTodayLocal';
+import { todayLocal } from '@/lib/date';
 import { calcStreak } from '@/lib/streak';
 import HabitCard, { Habit } from '@/components/HabitCard';
+
+function prettyDate(dateStr: string) {
+    const [y, m, d] = dateStr.split('-').map(Number);
+    return new Date(y, m - 1, d).toLocaleDateString('en-US', {
+        weekday: 'long',
+        month: 'short',
+        day: 'numeric',
+    });
+}
 
 export default function TodayPage() {
     const [habits, setHabits] = useState<Habit[]>([]);
     const [values, setValues] = useState<Record<string, number>>({});
     const [completed, setCompleted] = useState<Record<string, Set<string>>>({});
+    const [loading, setLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
-    const date = useTodayLocal();
+    const date = todayLocal();
 
     useEffect(() => {
-        if (!date) return;
-        let cancelled = false;
-
-        async function load(currentDate: string) {
-            const [
-                { data: h, error: e1 },
-                { data: todayLogs, error: e2 },
-                { data: doneLogs, error: e3 },
-            ] = await Promise.all([
-                supabase
-                    .from('habits')
-                    .select('*')
-                    .eq('is_active', true)
-                    .order('created_at', { ascending: true }),
-                supabase
-                    .from('habit_logs')
-                    .select('habit_id, value')
-                    .eq('date', currentDate),
-                supabase
-                    .from('habit_logs')
-                    .select('habit_id, date')
-                    .eq('completed', true),
-            ]);
-
-            if (cancelled) return;
+        async function load() {
+            const { data: h, error: e1 } = await supabase
+                .from('habits')
+                .select('*')
+                .eq('is_active', true)
+                .order('created_at', { ascending: true });
+            const { data: todayLogs, error: e2 } = await supabase
+                .from('habit_logs')
+                .select('habit_id, value')
+                .eq('date', date);
+            const { data: doneLogs, error: e3 } = await supabase
+                .from('habit_logs')
+                .select('habit_id, date')
+                .eq('completed', true);
 
             const err = e1 || e2 || e3;
             if (err) {
                 setError(err.message);
+                setLoading(false);
                 return;
             }
 
-            setError(null);
             setHabits((h ?? []) as Habit[]);
 
             const valueMap: Record<string, number> = {};
@@ -62,22 +60,15 @@ export default function TodayPage() {
                 doneMap[l.habit_id].add(l.date);
             });
             setCompleted(doneMap);
+            setLoading(false);
         }
-
-        load(date);
-        return () => {
-            cancelled = true;
-        };
+        load();
     }, [date]);
 
     async function saveValue(habit: Habit, value: number) {
-        if (!date) return;
         const v = Math.max(0, value);
         const isDone = v >= habit.target;
-        const prevValues = values;
-        const prevCompleted = completed;
 
-        setError(null);
         setValues((prev) => ({ ...prev, [habit.id]: v }));
         setCompleted((prev) => {
             const set = new Set(prev[habit.id] ?? []);
@@ -90,40 +81,38 @@ export default function TodayPage() {
             { habit_id: habit.id, date, value: v, completed: isDone },
             { onConflict: 'habit_id,date' }
         );
-        if (error) {
-            setError(error.message);
-            setValues(prevValues);
-            setCompleted(prevCompleted);
-        }
+        if (error) setError(error.message);
     }
 
     return (
-        <main className="mx-auto max-w-md p-4">
-            <h1 className="mb-1 text-2xl font-bold">Today</h1>
-            <div className="mb-4 flex items-center justify-between">
-                <p className="text-sm text-gray-500">{date ?? '\u00A0'}</p>
-                <div className="flex gap-3">
-                    <Link href="/todos" className="text-sm text-blue-600">
-                        To-Do
-                    </Link>
-                    <Link href="/focus" className="text-sm text-blue-600">
-                        Focus
-                    </Link>
-                    <Link href="/habits" className="text-sm text-blue-600">
-                        Manage habits
-                    </Link>
-                </div>
-            </div>
+        <main className="p-4">
+            <h1 className="text-3xl font-bold">Today</h1>
+            <p className="mb-5" style={{ color: 'var(--muted)' }}>
+                {prettyDate(date)}
+            </p>
 
-            {error && <p className="mb-3 text-sm text-red-600">Error: {error}</p>}
+            {error && (
+                <p className="glass mb-3 p-3 text-sm text-red-300">Error: {error}</p>
+            )}
+
+            {loading && !error && (
+                <p style={{ color: 'var(--muted)' }}>Loading your habits...</p>
+            )}
+
+            {!loading && !error && habits.length === 0 && (
+                <p className="glass p-4" style={{ color: 'var(--muted)' }}>
+                    No active habits. Turn some on in Manage.
+                </p>
+            )}
 
             <div className="space-y-3">
-                {habits.map((h) => (
+                {habits.map((h, i) => (
                     <HabitCard
                         key={h.id}
                         habit={h}
+                        index={i + 1}
                         value={values[h.id] ?? 0}
-                        streak={calcStreak(completed[h.id] ?? new Set(), date ?? '')}
+                        streak={calcStreak(completed[h.id] ?? new Set(), date)}
                         onChange={(v) => saveValue(h, v)}
                     />
                 ))}
