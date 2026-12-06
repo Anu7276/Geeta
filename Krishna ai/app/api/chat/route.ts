@@ -27,6 +27,8 @@ import {
   type ChatMessage,
 } from "@/lib/llm";
 
+export const maxDuration = 30;
+
 console.info("[api/chat] Startup config:", {
   groqKeyDefined: Boolean(process.env.GROQ_API_KEY?.trim()),
   geminiKeyDefined: Boolean(process.env.GEMINI_API_KEY?.trim()),
@@ -230,7 +232,10 @@ export async function POST(req: Request): Promise<Response> {
 
     // 3. LLM safety classifier runs AFTER rate limit for indirect/ambiguous hopelessness.
     if (needsSafetyModelCheck(lastUserMsg)) {
-      const risky = await classifySelfHarmRisk(lastUserMsg);
+      const mockFail =
+        process.env.NODE_ENV !== "production" &&
+        req.headers.get("x-mock-classifier-fail") === "1";
+      const risky = await classifySelfHarmRisk(lastUserMsg, { mockFail });
       if (risky) {
         isCrisis = true;
         phase = "guide";

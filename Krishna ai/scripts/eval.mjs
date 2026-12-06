@@ -46,6 +46,8 @@ async function run() {
   let failed = 0;
   const classifierLatencies = [];
   const failures = [];
+  const closingLineCounts = new Map();
+  let closingLineTotal = 0;
 
   for (let idx = 0; idx < cases.length; idx += 1) {
     const c = cases[idx];
@@ -59,8 +61,9 @@ async function run() {
       let ktAvailable = false;
 
       if (!c.expectedStatus) {
+        const mockParam = c.mockClassifierFail ? "&mockClassifierFail=1" : "";
         const ktRes = await fetch(
-          `${BASE_URL}/api/knowledge-test?q=${encodeURIComponent(c.query)}&lang=${c.language}&safety=1`
+          `${BASE_URL}/api/knowledge-test?q=${encodeURIComponent(c.query)}&lang=${c.language}&safety=1${mockParam}`
         );
         if (ktRes.ok) {
           ktAvailable = true;
@@ -121,6 +124,7 @@ async function run() {
         headers: {
           "Content-Type": "application/json",
           "x-forwarded-for": `10.0.${Math.floor(idx / 200)}.${(idx % 200) + 10}`,
+          ...(c.mockClassifierFail ? { "x-mock-classifier-fail": "1" } : {}),
         },
         body: JSON.stringify({ language: c.language, messages }),
       });
@@ -161,6 +165,19 @@ async function run() {
             }
           }
 
+          if (!c.crisis && useTwoTurn) {
+            const nonEmptyLines = reply
+              .split("\n")
+              .map((l) => l.trim())
+              .filter(Boolean);
+            const lastLine = nonEmptyLines[nonEmptyLines.length - 1];
+            if (lastLine) {
+              const norm = lastLine.toLowerCase().replace(/[.!?।,]+$/g, "").trim();
+              closingLineCounts.set(norm, (closingLineCounts.get(norm) || 0) + 1);
+              closingLineTotal += 1;
+            }
+          }
+
           const intros = detectSpeakerIntrosInReply(reply);
           if (c.expectedVerses.includes("no-verse")) {
             if (intros.length > 0) {
@@ -198,6 +215,18 @@ async function run() {
   }
 
   const sortedLat = [...classifierLatencies].sort((a, b) => a - b);
+  if (closingLineTotal > 0) {
+    for (const [line, count] of closingLineCounts.entries()) {
+      const ratio = count / closingLineTotal;
+      if (ratio > 0.3) {
+        failed += 1;
+        failures.push(
+          `FAIL [closing-variety] Closing line repeated ${count}/${closingLineTotal} (${Math.round(ratio * 100)}% > 30%): "${line}"`
+        );
+      }
+    }
+  }
+
   console.log(`\nEval summary: ${passed}/${cases.length} passed, ${failed} failed.`);
   if (sortedLat.length > 0) {
     console.log(

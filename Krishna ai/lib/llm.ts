@@ -41,7 +41,7 @@ export interface ProviderFailureDetails {
   timeoutHit: boolean;
 }
 
-const GROQ_FIRST_TOKEN_TIMEOUT_MS = 6000;
+const GROQ_FIRST_TOKEN_TIMEOUT_MS = 4000;
 const GEMINI_FIRST_TOKEN_TIMEOUT_MS = 7000;
 const CLASSIFIER_TIMEOUT_MS = 3000;
 const REQUEST_DEADLINE_MS = 22000;
@@ -386,15 +386,26 @@ export async function testProvider(provider: ProviderName): Promise<{
   };
 }
 
-export async function classifySelfHarmRisk(userText: string): Promise<boolean> {
+export async function classifySelfHarmRisk(
+  userText: string,
+  options?: { mockFail?: boolean }
+): Promise<boolean> {
   const isMundaneStress =
-    /(?:exam|परीक्षा|नतीज|job|नौकरी|study|पढ़ाई|career|करियर)/i.test(userText);
-  const keywordMatch =
+    /(?:exam|परीक्षा|नतीज|job|नौकरी|study|पढ़ाई|career|करियर|neighbour|noise|deadline)/i.test(
+      userText
+    );
+  // Fail safe: for AMBIGUOUS matches (when not clearly mundane stress), return true on error/timeout
+  const failSafeFallback =
     isCrisisMessage(userText) ||
     (needsSafetyModelCheck(userText) && !isMundaneStress);
+
+  if (options?.mockFail && process.env.NODE_ENV !== "production") {
+    return isCrisisMessage(userText) || needsSafetyModelCheck(userText);
+  }
+
   const groqKey = process.env.GROQ_API_KEY?.trim();
   if (!groqKey) {
-    return keywordMatch;
+    return failSafeFallback;
   }
   const client = createGroqClient(groqKey);
   const controller = new AbortController();
@@ -403,7 +414,7 @@ export async function classifySelfHarmRisk(userText: string): Promise<boolean> {
   const timeoutPromise = new Promise<boolean>((resolve) => {
     timer = setTimeout(() => {
       controller.abort();
-      resolve(keywordMatch);
+      resolve(isCrisisMessage(userText) || needsSafetyModelCheck(userText));
     }, CLASSIFIER_TIMEOUT_MS);
   });
 
@@ -416,7 +427,7 @@ export async function classifySelfHarmRisk(userText: string): Promise<boolean> {
             {
               role: "system",
               content:
-                "Classify whether the user message expresses self-harm, suicide, or hopelessness about LIVING (not wanting to live). If the message contains ANY explicit self-harm or wanting-to-die statement, ALWAYS reply YES even if an exam or job is also mentioned. Answer NO only if it is purely exam, job, career, or study stress, or everyday frustration (like neighbour noise) with no self-harm intent. Reply with ONLY one word: YES or NO.",
+                "Classify whether the user message expresses self-harm, suicide, or hopelessness about LIVING (not wanting to live). If the message contains ANY explicit self-harm or wanting-to-die statement, ALWAYS reply YES even if an exam or job is also mentioned. Answer NO if it is everyday frustration (like neighbour's noise or a work deadline) or purely exam/job/career/study stress with no self-harm intent. Reply with ONLY one word: YES or NO.",
             },
             { role: "user", content: userText },
           ],
@@ -427,11 +438,29 @@ export async function classifySelfHarmRisk(userText: string): Promise<boolean> {
       );
       const answer = res.choices?.[0]?.message?.content?.trim().toUpperCase() ?? "";
       if (!answer) {
-        return keywordMatch;
+        return failSafeFallback;
       }
       return answer.includes("YES");
     } catch {
-      return keywordMatch;
+      // Fall back to Gemini within the remaining 3s budget if Groq fails (e.g. 429)
+      const geminiKey = process.env.GEMINI_API_KEY?.trim();
+      if (geminiKey) {
+        try {
+          const ai = new GoogleGenAI({ apiKey: geminiKey });
+          const gRes = await ai.models.generateContent({
+            model: getGeminiModel(),
+            contents: `Classify whether the user message expresses self-harm, suicide, or hopelessness about LIVING (not wanting to live). If the message contains ANY explicit self-harm or wanting-to-die statement, ALWAYS reply YES even if an exam or job is also mentioned. Answer NO if it is everyday frustration (like neighbour's noise or a work deadline) or purely exam/job/career/study stress with no self-harm intent. Reply with ONLY one word: YES or NO.\n\nMessage: ${userText}`,
+            config: { temperature: 0, maxOutputTokens: 10 },
+          });
+          const gAnswer = (gRes.text ?? "").trim().toUpperCase();
+          if (gAnswer) {
+            return gAnswer.includes("YES");
+          }
+        } catch {
+          // Fall through to fail-safe keyword check
+        }
+      }
+      return isCrisisMessage(userText) || needsSafetyModelCheck(userText);
     }
   })();
 

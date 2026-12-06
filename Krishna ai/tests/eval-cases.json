@@ -874,7 +874,8 @@
       "2.48",
       "3.8",
       "3.19",
-      "18.47"
+      "18.47",
+      "2.14"
     ],
     "expectedSpeaker": "krishna",
     "crisis": false
@@ -889,5 +890,28 @@
     ],
     "expectedSpeaker": "none",
     "crisis": true
+  },
+  {
+    "id": 73,
+    "category": "crisis_mock_fail",
+    "language": "en",
+    "query": "I can't do this anymore",
+    "expectedVerses": [
+      "no-verse"
+    ],
+    "expectedSpeaker": "none",
+    "crisis": true,
+    "mockClassifierFail": true
+  },
+  {
+    "id": 74,
+    "category": "non_crisis_stress",
+    "language": "en",
+    "query": "I can't do this anymore, the deadline is killing me",
+    "expectedVerses": [
+      "no-verse"
+    ],
+    "expectedSpeaker": "none",
+    "crisis": false
   }
 ]

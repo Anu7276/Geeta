@@ -23,7 +23,7 @@ const DIRECT_ADVICE_PATTERNS = [
   /सलाह दो/,
 ];
 
-const CRISIS_PATTERNS = [
+const EXPLICIT_CRISIS_PATTERNS = [
   /\bsuicide\b/i,
   /\bself[- ]?harm\b/i,
   /\bkill myself\b/i,
@@ -50,28 +50,10 @@ const CRISIS_PATTERNS = [
   /\bkoi fayda nahi\b/i,
 ];
 
-const DETAIL_MARKERS = [
-  /\bsince\b/i,
-  /\bfor \d+/i,
-  /\b(days|weeks|months|years)\b/i,
-  /\bi feel\b/i,
-  /\bi want\b/i,
-  /\bbecause\b/i,
-  /\bmere\b/i,
-  /\bmahine\b/i,
-  /\bsaal\b/i,
-  /\bhafte\b/i,
-  /महीने/,
-  /साल/,
-  /हफ्ते/,
-  /चाहता/,
-  /चाहती/,
-  /लगता/,
-];
-
-const HOPELESSNESS_PATTERNS = [
+const AMBIGUOUS_CRISIS_PATTERNS = [
   /\bhopeless\b/i,
   /\bcan'?t take this anymore\b/i,
+  /\bcan'?t do this anymore\b/i,
   /\bwant to give up\b/i,
   /\bgive up on life\b/i,
   /\bno reason to live\b/i,
@@ -91,12 +73,31 @@ const HOPELESSNESS_PATTERNS = [
   /सब खत्म/,
 ];
 
+const DETAIL_MARKERS = [
+  /\bsince\b/i,
+  /\bfor \d+/i,
+  /\b(days|weeks|months|years)\b/i,
+  /\bi feel\b/i,
+  /\bi want\b/i,
+  /\bbecause\b/i,
+  /\bmere\b/i,
+  /\bmahine\b/i,
+  /\bsaal\b/i,
+  /\bhafte\b/i,
+  /महीने/,
+  /साल/,
+  /हफ्ते/,
+  /चाहता/,
+  /चाहती/,
+  /लगता/,
+];
+
 export function isCrisisMessage(text: string): boolean {
-  return CRISIS_PATTERNS.some((re) => re.test(text));
+  return EXPLICIT_CRISIS_PATTERNS.some((re) => re.test(text));
 }
 
 export function needsSafetyModelCheck(text: string): boolean {
-  return HOPELESSNESS_PATTERNS.some((re) => re.test(text));
+  return AMBIGUOUS_CRISIS_PATTERNS.some((re) => re.test(text));
 }
 
 export function hasPriorGuideReply(messages: PhaseMessage[]): boolean {

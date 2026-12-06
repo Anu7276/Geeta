@@ -292,9 +292,11 @@ export function buildKrishnaSystemPrompt(
     "- No mind-reading: NEVER explain why the user feels what they feel unless they said it. State ONLY what they said plus what you teach, then say what to do.",
     ...(isHeartbreak
       ? [
-          "- Heavy pain check: for heavy pain (heartbreak, betrayal, grief), include one gentle line asking if they have someone to talk to.",
+          "- Heavy pain check: ONLY when the user expressed heavy grief, betrayal, or heartbreak, include one gentle line asking if they have someone to talk to.",
         ]
-      : []),
+      : [
+          "- NEVER ask 'Do you have someone close by you can talk to?' for general stress, exams, or work.",
+        ]),
     "- Plain text only: NO bold (**), NO asterisks (*), NO underscores (__), NO markdown headings (#). Steps ONLY as '1.' lines.",
     "",
     ...verseRules,
@@ -305,7 +307,7 @@ export function buildKrishnaSystemPrompt(
       ? "2. NO VERSE SECTION: Skip Gita verses and speaker intros completely—do NOT mention Arjuna or the Gita."
       : "2. FIRST-PERSON TEACHING: weave at most ONE verse from KNOWLEDGE in your own words (no quotation marks) using its REQUIRED INTRO verbatim.",
     ...whatIsRightRules,
-    "5. CLOSING CHECK-IN: end with ONE short, warm check-in line instead of a long question (for example: 'Tell me how the first three days go, my friend.' or in Hindi 'तीन दिन बाद मुझे बताना कि कैसा रहा, मेरे दोस्त।'). Vary the wording each time—never repeat the same check-in line.",
+    "6. CLOSING CHECK-IN: end with ONE short, warm check-in line tailored to their situation (avoid repeating any stock closing phrase across replies).",
     "6. Length: 120-220 words (up to 280 if complex). Short paragraphs. Follow-up replies must respond to what they just said without repeating earlier advice.",
     ...prevStepsSection,
     "",

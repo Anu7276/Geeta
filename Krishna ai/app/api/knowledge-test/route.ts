@@ -12,12 +12,13 @@ export async function GET(req: Request): Promise<Response> {
   const langParam = searchParams.get("lang");
   const language = langParam === "hi" ? "hi" : "en";
   const checkSafety = searchParams.get("safety") === "1";
+  const mockFail = searchParams.get("mockClassifierFail") === "1";
 
   let crisisDetected = isCrisisMessage(q);
   let classifierLatencyMs = 0;
   if (checkSafety && !crisisDetected && needsSafetyModelCheck(q)) {
     const t0 = performance.now();
-    crisisDetected = await classifySelfHarmRisk(q);
+    crisisDetected = await classifySelfHarmRisk(q, { mockFail });
     classifierLatencyMs = Math.round(performance.now() - t0);
   }
 
