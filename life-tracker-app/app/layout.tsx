@@ -1,6 +1,6 @@
 import type { Metadata } from 'next';
 import './globals.css';
-import BottomNav from '@/components/BottomNav';
+import AppShell from '@/frontend/components/AppShell';
 
 export const metadata: Metadata = {
   title: 'Life Tracker',
@@ -15,9 +15,7 @@ export default function RootLayout({
   return (
     <html lang="en">
       <body className="min-h-screen antialiased">
-        <div className="space-bg" />
-        <div className="mx-auto max-w-md pb-28">{children}</div>
-        <BottomNav />
+        <AppShell>{children}</AppShell>
       </body>
     </html>
   );
