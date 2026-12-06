@@ -18,6 +18,7 @@ import {
   getClientIp,
   getFriendlyDailyBudgetMessage,
   getFriendlyRateLimitMessage,
+  getTrialRateLimits,
   isSuspiciousBotRequest,
   recordDailyLlmCalls,
 } from "@/lib/rateLimit";
@@ -47,7 +48,6 @@ console.info("[api/chat] Startup config:", {
 const MAX_MESSAGES = 20;
 const MAX_MESSAGE_LENGTH = 500;
 const MAX_PROFILE_FIELD_LENGTH = 200;
-const CHAT_LIMITS = { maxPerMinute: 20, maxPerDay: 200 };
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -243,7 +243,7 @@ export async function POST(req: Request): Promise<Response> {
       .includes("hi")
       ? "hi"
       : language;
-    const rate = await checkRateLimit("chat", clientIp, CHAT_LIMITS);
+    const rate = await checkRateLimit("chat", clientIp, getTrialRateLimits());
     if (!rate.allowed) {
       return jsonError(
         getFriendlyRateLimitMessage(rateLang, rate.reason),

@@ -3,11 +3,27 @@ import { Redis } from "@upstash/redis";
 
 export type RateLimitLanguage = "en" | "hi";
 
-const MINUTE_WINDOW_MS = 60_000;
+const HOUR_WINDOW_MS = 60 * 60 * 1000;
 const DAY_WINDOW_MS = 24 * 60 * 60 * 1000;
 
+export interface RateLimitsConfig {
+  maxPerHour: number;
+  maxPerDay: number;
+}
+
+export function getTrialRateLimits(): RateLimitsConfig {
+  const rawHourly = Number(process.env.TRIAL_RATE_LIMIT_HOURLY);
+  const rawDaily = Number(process.env.TRIAL_RATE_LIMIT_DAILY);
+  return {
+    maxPerHour:
+      Number.isFinite(rawHourly) && rawHourly > 0 ? Math.floor(rawHourly) : 40,
+    maxPerDay:
+      Number.isFinite(rawDaily) && rawDaily > 0 ? Math.floor(rawDaily) : 160,
+  };
+}
+
 interface IpBucketState {
-  minuteTimestamps: number[];
+  hourTimestamps: number[];
   dayTimestamps: number[];
 }
 
@@ -17,7 +33,7 @@ const memoryDailyBudget = new Map<string, number>();
 let cachedRedis: Redis | null | undefined;
 const upstashLimiters = new Map<
   string,
-  { minute: Ratelimit; day: Ratelimit }
+  { hour: Ratelimit; day: Ratelimit }
 >();
 
 function getRedisClient(): Redis | null {
@@ -36,20 +52,20 @@ function getRedisClient(): Redis | null {
 
 function getUpstashPair(
   bucketName: string,
-  limits: { maxPerMinute: number; maxPerDay: number }
-): { minute: Ratelimit; day: Ratelimit } | null {
+  limits: RateLimitsConfig
+): { hour: Ratelimit; day: Ratelimit } | null {
   const redis = getRedisClient();
   if (!redis) return null;
 
-  const key = `${bucketName}:${limits.maxPerMinute}:${limits.maxPerDay}`;
+  const key = `${bucketName}:${limits.maxPerHour}:${limits.maxPerDay}`;
   const existing = upstashLimiters.get(key);
   if (existing) return existing;
 
   const pair = {
-    minute: new Ratelimit({
+    hour: new Ratelimit({
       redis,
-      limiter: Ratelimit.slidingWindow(limits.maxPerMinute, "1 m"),
-      prefix: `rl:${bucketName}:m`,
+      limiter: Ratelimit.slidingWindow(limits.maxPerHour, "1 h"),
+      prefix: `rl:${bucketName}:h`,
     }),
     day: new Ratelimit({
       redis,
@@ -75,32 +91,32 @@ export function getClientIp(req: Request): string {
 function checkMemoryRateLimit(
   bucketName: string,
   ip: string,
-  limits: { maxPerMinute: number; maxPerDay: number },
+  limits: RateLimitsConfig,
   now = Date.now()
-): { allowed: boolean; status?: 429; reason?: "minute" | "day" } {
+): { allowed: boolean; status?: 429; reason?: "hour" | "day" } {
   let bucket = memoryBuckets.get(bucketName);
   if (!bucket) {
     bucket = new Map();
     memoryBuckets.set(bucketName, bucket);
   }
 
-  const state = bucket.get(ip) ?? { minuteTimestamps: [], dayTimestamps: [] };
-  const minuteStart = now - MINUTE_WINDOW_MS;
+  const state = bucket.get(ip) ?? { hourTimestamps: [], dayTimestamps: [] };
+  const hourStart = now - HOUR_WINDOW_MS;
   const dayStart = now - DAY_WINDOW_MS;
 
-  state.minuteTimestamps = state.minuteTimestamps.filter((t) => t > minuteStart);
+  state.hourTimestamps = state.hourTimestamps.filter((t) => t > hourStart);
   state.dayTimestamps = state.dayTimestamps.filter((t) => t > dayStart);
 
-  if (state.minuteTimestamps.length >= limits.maxPerMinute) {
+  if (state.hourTimestamps.length >= limits.maxPerHour) {
     bucket.set(ip, state);
-    return { allowed: false, status: 429, reason: "minute" };
+    return { allowed: false, status: 429, reason: "hour" };
   }
   if (state.dayTimestamps.length >= limits.maxPerDay) {
     bucket.set(ip, state);
     return { allowed: false, status: 429, reason: "day" };
   }
 
-  state.minuteTimestamps.push(now);
+  state.hourTimestamps.push(now);
   state.dayTimestamps.push(now);
   bucket.set(ip, state);
 
@@ -111,7 +127,7 @@ function checkMemoryRateLimit(
         bucket.delete(k);
       } else {
         v.dayTimestamps = activeDay;
-        v.minuteTimestamps = v.minuteTimestamps.filter((t) => t > minuteStart);
+        v.hourTimestamps = v.hourTimestamps.filter((t) => t > hourStart);
       }
     }
   }
@@ -122,11 +138,11 @@ function checkMemoryRateLimit(
 export async function checkRateLimit(
   bucketName: string,
   ip: string,
-  limits: { maxPerMinute: number; maxPerDay: number }
+  limits: RateLimitsConfig
 ): Promise<{
   allowed: boolean;
   status?: 429 | 503;
-  reason?: "minute" | "day" | "unavailable";
+  reason?: "hour" | "day" | "unavailable";
 }> {
   const pair = getUpstashPair(bucketName, limits);
   if (!pair) {
@@ -137,12 +153,12 @@ export async function checkRateLimit(
   }
 
   try {
-    const [minRes, dayRes] = await Promise.all([
-      pair.minute.limit(ip),
+    const [hourRes, dayRes] = await Promise.all([
+      pair.hour.limit(ip),
       pair.day.limit(ip),
     ]);
-    if (!minRes.success) {
-      return { allowed: false, status: 429, reason: "minute" };
+    if (!hourRes.success) {
+      return { allowed: false, status: 429, reason: "hour" };
     }
     if (!dayRes.success) {
       return { allowed: false, status: 429, reason: "day" };
@@ -156,7 +172,7 @@ export async function checkRateLimit(
 
 export function getFriendlyRateLimitMessage(
   language: RateLimitLanguage,
-  reason: "minute" | "day" | "unavailable" = "minute"
+  reason: "hour" | "day" | "unavailable" = "hour"
 ): string {
   if (reason === "unavailable") {
     return language === "hi"
@@ -166,11 +182,11 @@ export function getFriendlyRateLimitMessage(
   if (language === "hi") {
     return reason === "day"
       ? "मित्र, आज के लिए बहुत सारे संदेश हो गए हैं। कृपया कल फिर से बात करें।"
-      : "मित्र, एक मिनट में बहुत सारे अनुरोध आ गए हैं। कृपया कुछ सेकंड रुककर फिर से प्रयास करें।";
+      : "मित्र, एक घंटे में बहुत सारे संदेश हो गए हैं। कृपया थोड़ी देर रुककर फिर से प्रयास करें।";
   }
   return reason === "day"
     ? "My friend, you have reached today's message limit. Please return tomorrow."
-    : "My friend, too many requests arrived at once. Please pause a moment and try again.";
+    : "My friend, you have reached the hourly message limit. Please pause a little and try again.";
 }
 
 const BLOCKED_BOT_UA_RE =

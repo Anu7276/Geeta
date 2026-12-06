@@ -627,6 +627,9 @@ export default function ChatInterface() {
           <h1 className="font-serif-heading text-xl font-semibold tracking-wide text-[#F2CA50] sm:text-2xl">
             Krishna
           </h1>
+          <span className="rounded-full border border-[#F2CA50]/35 bg-[#F2CA50]/10 px-2 py-0.5 text-[10px] font-medium uppercase tracking-wider text-[#F2CA50]">
+            Beta
+          </span>
         </div>
 
         <div className="flex items-center gap-1.5 sm:gap-2.5">

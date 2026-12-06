@@ -2,11 +2,10 @@ import {
   checkRateLimit,
   getClientIp,
   getFriendlyRateLimitMessage,
+  getTrialRateLimits,
   isSuspiciousBotRequest,
 } from "@/lib/rateLimit";
 import { warmEdgeTts } from "@/lib/tts";
-
-const WARM_LIMITS = { maxPerMinute: 20, maxPerDay: 200 };
 
 async function handleWarm(req: Request): Promise<Response> {
   if (isSuspiciousBotRequest(req)) {
@@ -19,7 +18,7 @@ async function handleWarm(req: Request): Promise<Response> {
     .includes("hi")
     ? "hi"
     : "en";
-  const rate = await checkRateLimit("tts-warm", ip, WARM_LIMITS);
+  const rate = await checkRateLimit("tts-warm", ip, getTrialRateLimits());
   if (!rate.allowed) {
     return Response.json(
       { error: getFriendlyRateLimitMessage(rateLang, rate.reason) },

@@ -2,6 +2,7 @@ import {
   checkRateLimit,
   getClientIp,
   getFriendlyRateLimitMessage,
+  getTrialRateLimits,
   isSuspiciousBotRequest,
 } from "@/lib/rateLimit";
 import {
@@ -10,7 +11,6 @@ import {
 } from "@/lib/tts";
 
 const MAX_TTS_CHARS = 800;
-const TTS_LIMITS = { maxPerMinute: 20, maxPerDay: 200 };
 
 export async function POST(req: Request): Promise<Response> {
   if (isSuspiciousBotRequest(req)) {
@@ -23,7 +23,7 @@ export async function POST(req: Request): Promise<Response> {
     .includes("hi")
     ? "hi"
     : "en";
-  const rate = await checkRateLimit("tts", ip, TTS_LIMITS);
+  const rate = await checkRateLimit("tts", ip, getTrialRateLimits());
   if (!rate.allowed) {
     return Response.json(
       { error: getFriendlyRateLimitMessage(rateLang, rate.reason) },
