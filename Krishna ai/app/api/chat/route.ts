@@ -429,10 +429,7 @@ export async function POST(req: Request): Promise<Response> {
     rejectHeartbreakLeak = !isHeartbreakTopic;
   }
 
-  const estimatedLlmCalls =
-    classifierCalls +
-    1 +
-    (retrievedVerseMeanings.length > 0 && retrievedVerseMaxScore < 12 ? 1 : 0);
+  const estimatedLlmCalls = classifierCalls + 1;
   const prepMs = Math.round(performance.now() - reqStartMs);
   console.info(
     `[api/chat] phase=${phase} reason=${reason} crisis=${isCrisis} followUp=${isFollowUp} verses=${retrievedVerseScoreLogs.join(",") || "none"} llmCalls=${estimatedLlmCalls} prepMs=${prepMs}`

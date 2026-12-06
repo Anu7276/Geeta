@@ -501,65 +501,6 @@ function hasUnsupportedQuotedPhrase(
   return false;
 }
 
-function getParaphraseWordCount(replyText: string): number {
-  const beforeAdvice = replyText.split(/\n(?:Advice|सलाह):/i)[0] ?? replyText;
-  return beforeAdvice.trim().split(/\s+/).filter(Boolean).length;
-}
-
-async function checkParaphraseFaithfulness(
-  replyText: string,
-  expectedMeanings: string[]
-): Promise<boolean> {
-  const groqKey = process.env.GROQ_API_KEY?.trim();
-  if (!groqKey || expectedMeanings.length === 0) {
-    return false;
-  }
-  const client = createGroqClient(groqKey);
-  const controller = new AbortController();
-  let timer: ReturnType<typeof setTimeout> | undefined;
-
-  const timeoutPromise = new Promise<boolean>((resolve) => {
-    timer = setTimeout(() => {
-      controller.abort();
-      resolve(false);
-    }, CLASSIFIER_TIMEOUT_MS);
-  });
-
-  const groqPromise = (async () => {
-    try {
-      const res = await client.chat.completions.create(
-        {
-          model: getGroqModel(),
-          messages: [
-            {
-              role: "system",
-              content:
-                "Compare the Gita verse paraphrase in the reply against the provided verse meaning(s). Does the verse paraphrase add any claim, promise, or idea NOT present in the verse meaning(s)? Reply ONLY YES (adds unsupported claim) or NO (faithful to meaning).",
-            },
-            {
-              role: "user",
-              content: `VERSE MEANINGS:\n${expectedMeanings.join("\n")}\n\nREPLY:\n${replyText}`,
-            },
-          ],
-          max_tokens: 150,
-          temperature: 0,
-        },
-        { signal: controller.signal }
-      );
-      const answer = res.choices?.[0]?.message?.content?.trim().toUpperCase() ?? "";
-      return answer.startsWith("YES");
-    } catch {
-      return false;
-    }
-  })();
-
-  try {
-    return await Promise.race([groqPromise, timeoutPromise]);
-  } finally {
-    if (timer) clearTimeout(timer);
-  }
-}
-
 function isLanguageMismatch(text: string, language: Language): boolean {
   const devanagariCount = (text.match(/[\u0900-\u097F]/g) ?? []).length;
   const latinCount = (text.match(/[A-Za-z]/g) ?? []).length;
@@ -582,7 +523,6 @@ export function createKrishnaStream({
   retrievedVerseSpeakers = [],
   noVerseRetrieved = false,
   retrievedVerseMeanings = [],
-  retrievedVerseMaxScore = 0,
   isCrisis = false,
   appendSafetyFooter = false,
   onComplete,
@@ -834,11 +774,6 @@ export function createKrishnaStream({
             heldOutput
           );
 
-        const needsLlmFaithfulness =
-          retrievedVerseMeanings.length > 0 &&
-          (retrievedVerseMaxScore < 12 ||
-            getParaphraseWordCount(heldOutput) > 40);
-
         if (noVerseRetrieved && hasAnySpeakerIntro) {
           console.warn(
             "[llm] Speaker intro emitted when no verse was retrieved; regenerating once without verse/intro."
@@ -889,12 +824,7 @@ export function createKrishnaStream({
           }
         } else if (
           retrievedVerseMeanings.length > 0 &&
-          (hasUnsupportedQuotedPhrase(heldOutput, retrievedVerseMeanings) ||
-            (needsLlmFaithfulness &&
-              (await checkParaphraseFaithfulness(
-                heldOutput,
-                retrievedVerseMeanings
-              ))))
+          hasUnsupportedQuotedPhrase(heldOutput, retrievedVerseMeanings)
         ) {
           console.warn(
             "[llm] Verse paraphrase added unsupported claim; regenerating once."
