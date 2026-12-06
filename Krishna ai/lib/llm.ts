@@ -369,15 +369,18 @@ export async function testProvider(provider: ProviderName): Promise<{
 }
 
 export async function classifySelfHarmRisk(userText: string): Promise<boolean> {
+  const isMundaneStress =
+    /(?:exam|परीक्षा|नतीज|job|नौकरी|study|पढ़ाई|career|करियर)/i.test(userText);
   const keywordMatch =
-    isCrisisMessage(userText) || needsSafetyModelCheck(userText);
+    isCrisisMessage(userText) ||
+    (needsSafetyModelCheck(userText) && !isMundaneStress);
   const groqKey = process.env.GROQ_API_KEY?.trim();
   if (!groqKey) {
     return keywordMatch;
   }
   const client = new Groq({ apiKey: groqKey });
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 2500);
+  const timer = setTimeout(() => controller.abort(), 5000);
   try {
     const res = await client.chat.completions.create(
       {
