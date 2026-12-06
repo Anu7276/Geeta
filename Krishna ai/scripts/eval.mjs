@@ -19,7 +19,7 @@ function parseDelayMs() {
     const n = Number(process.argv[idx + 1]);
     if (Number.isFinite(n) && n >= 0) return n;
   }
-  return 1500;
+  return 3000;
 }
 
 const DELAY_MS = parseDelayMs();
