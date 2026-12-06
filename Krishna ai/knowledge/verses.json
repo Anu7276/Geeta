@@ -757,8 +757,8 @@
     "sanskrit": "सञ्जय उवाच\n\nएवमुक्त्वाऽर्जुनः संख्ये रथोपस्थ उपाविशत्।\n\nविसृज्य सशरं चापं शोकसंविग्नमानसः।।1.47।।",
     "transliteration": "sañjaya uvācha\nevam uktvārjunaḥ saṅkhye rathopastha upāviśhat\nvisṛijya sa-śharaṁ chāpaṁ śhoka-saṁvigna-mānasaḥ",
     "text_ok": true,
-    "meaning_ready": true,
-    "meaning_reviewed": true,
+    "meaning_ready": false,
+    "meaning_reviewed": false,
     "themes": [
       "grief",
       "fear",
@@ -775,7 +775,8 @@
     "explanation_en": "When fear and emotional overwhelm peak, even capable people freeze; recognizing that paralysis is the first step toward clarity.",
     "explanation_hi": "जब डर और भावुकता हावी हो जाती है, तो मजबूत इंसान भी थम जाता है; इस स्थिति को पहचानना ही स्पष्टता की पहली सीढ़ी है।",
     "speaker": "sanjaya",
-    "usage_note": "Not Krishna's words: spoken by Sanjaya (narrator)."
+    "usage_note": "Not Krishna's words: spoken by Sanjaya (narrator).",
+    "excluded_reason": "narrator transition; non-retrievable"
   },
   {
     "chapter": 2,
@@ -2577,7 +2578,7 @@
     "transliteration": "mayi sarvāṇi karmāṇi sannyasyādhyātma-chetasā\nnirāśhīr nirmamo bhūtvā yudhyasva vigata-jvaraḥ",
     "text_ok": true,
     "meaning_ready": true,
-    "meaning_reviewed": true,
+    "meaning_reviewed": false,
     "themes": [
       "duty",
       "anxiety",
@@ -2587,8 +2588,8 @@
       "exam_anxiety",
       "family_pressure"
     ],
-    "meaning_en": "Offer every action sincerely without feverish anxiety or selfish possessiveness, and step forward calmly.",
-    "meaning_hi": "बिना घबराहट और स्वार्थ के अपना हर काम ईमानदारी से समर्पित भाव से करो और आगे बढ़ो।",
+    "meaning_en": "Surrendering all actions to Me with a steady, spiritual mind, free from expectation and possessiveness, fight without feverish distress.",
+    "meaning_hi": "सारे कर्म मुझमें समर्पित करके, अध्यात्म-बुद्धि से, आशा और 'मेरा-पन' छोड़कर, बिना मानसिक उद्वेग के युद्ध करो।",
     "explanation_en": "Work with full care, then hand over the worry about whether everyone will approve.",
     "explanation_hi": "पूरी मेहनत से काम करो, और फिर सबकी वाहवाही की चिंता छोड़ दो।",
     "speaker": "krishna"
@@ -3914,7 +3915,7 @@
     "transliteration": "śhaknotīhaiva yaḥ soḍhuṁ prāk śharīra-vimokṣhaṇāt\nkāma-krodhodbhavaṁ vegaṁ sa yuktaḥ sa sukhī naraḥ",
     "text_ok": true,
     "meaning_ready": true,
-    "meaning_reviewed": true,
+    "meaning_reviewed": false,
     "themes": [
       "anger",
       "discipline",
@@ -3924,8 +3925,8 @@
       "anger",
       "betrayal"
     ],
-    "meaning_en": "Strength belongs to one who can bear the surge of desire and anger before reacting.",
-    "meaning_hi": "असली ताकत उसमें है जो इच्छा और गुस्से के उबाल को बाहर निकलने से पहले संभाल ले।",
+    "meaning_en": "Whoever is able, right here before leaving the body, to withstand the surge born of desire and anger is steady and truly happy.",
+    "meaning_hi": "जो व्यक्ति यहीं शरीर छोड़ने से पहले काम और क्रोध से उठने वाले वेग को सहन कर संभाल लेता है, वही स्थिर और सुखी है।",
     "explanation_en": "Pausing for ten seconds when provoked is not weakness—it is real self-mastery.",
     "explanation_hi": "उकसावे पर दस सेकंड रुक जाना कमजोरी नहीं, बल्कि असली आत्म-नियंत्रण है।",
     "speaker": "krishna"

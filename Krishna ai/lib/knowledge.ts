@@ -2,6 +2,37 @@ import fs from "fs";
 import path from "path";
 import type { Language } from "./krishnaPrompt";
 
+export type VerseSpeaker = "krishna" | "arjuna" | "sanjaya" | "dhritarashtra";
+
+export function getSpeakerIntro(
+  speaker: VerseSpeaker | undefined,
+  language: Language
+): string {
+  const s = speaker ?? "krishna";
+  if (language === "hi") {
+    switch (s) {
+      case "arjuna":
+        return "अर्जुन ने एक बार मुझसे कहा था";
+      case "sanjaya":
+        return "संजय बताते हैं";
+      case "dhritarashtra":
+        return "धृतराष्ट्र पूछते हैं";
+      default:
+        return "मैंने अर्जुन से कहा था";
+    }
+  }
+  switch (s) {
+    case "arjuna":
+      return "Arjuna once said to me";
+    case "sanjaya":
+      return "Sanjaya narrates";
+    case "dhritarashtra":
+      return "Dhritarashtra asks";
+    default:
+      return "I told Arjuna";
+  }
+}
+
 export interface KnowledgeVerse {
   chapter: number;
   verse: number;
@@ -389,6 +420,23 @@ export function retrieveKnowledge(
     .slice(0, 2)
     .map((x) => x.v);
 
+  // Pair 6.34 (Arjuna's complaint) with 6.35 (Krishna's answer) when 6.34 is retrieved
+  if (
+    topVerses.some((v) => v.chapter === 6 && v.verse === 34) &&
+    !topVerses.some((v) => v.chapter === 6 && v.verse === 35)
+  ) {
+    const v635 = store.verses.find(
+      (v) => v.chapter === 6 && v.verse === 35 && isVerseRetrievable(v)
+    );
+    if (v635) {
+      if (topVerses.length >= 2) {
+        topVerses[1] = v635;
+      } else {
+        topVerses.push(v635);
+      }
+    }
+  }
+
   if (options?.recordUsage !== false) {
     for (const v of topVerses) {
       verseUsageTick.set(`${v.chapter}:${v.verse}`, globalQueryCounter);
@@ -424,11 +472,12 @@ export function retrieveKnowledge(
       const meaning = language === "hi" ? v.meaning_hi : v.meaning_en;
       const expl = language === "hi" ? v.explanation_hi : v.explanation_en;
       const speaker = v.speaker ?? "krishna";
+      const intro = getSpeakerIntro(speaker, language);
       const hardRule = v.usage_note ? ` | HARD RULE: ${v.usage_note}` : "";
       const advice = expl
         ? ` | Advice (practical guidance, NOT part of the Gita verse): ${expl}`
         : "";
-      return `- Gita ${v.chapter}.${v.verse} [speaker: ${speaker}]: ${meaning ?? ""}${hardRule}${advice}`;
+      return `- Gita ${v.chapter}.${v.verse} [speaker: ${speaker}] [REQUIRED INTRO verbatim: "${intro}"]: ${meaning ?? ""}${hardRule}${advice}`;
     });
     parts.push(`VERIFIED VERSES (cite ONLY from this list):\n${verseLines.join("\n")}`);
   }

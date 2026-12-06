@@ -11,9 +11,10 @@ import {
   extractNumberedSteps,
   extractVerseKeysFromText,
 } from "@/lib/outputSanitizer";
-import { determinePhase } from "@/lib/phase";
+import { determinePhase, needsSafetyModelCheck } from "@/lib/phase";
 import { warmEdgeTts } from "@/lib/tts";
 import {
+  classifySelfHarmRisk,
   createKrishnaStream,
   getGeminiModel,
   getGroqModel,
@@ -215,6 +216,15 @@ function jsonError(error: string, status: number): Response {
   return Response.json({ error }, { status });
 }
 
+const PRACTICAL_ANGLES = [
+  "reflection",
+  "conversation",
+  "small action",
+  "rest",
+  "service",
+  "study",
+] as const;
+
 export async function POST(req: Request): Promise<Response> {
   void warmEdgeTts();
   const clientIp = getClientIp(req);
@@ -235,7 +245,20 @@ export async function POST(req: Request): Promise<Response> {
   }
 
   const { messages, language, profile, usedVerses } = validation.data;
-  const { phase, isCrisis, isFollowUp, reason } = determinePhase(messages);
+  const phaseDecision = determinePhase(messages);
+  let { phase, isCrisis, isFollowUp, reason } = phaseDecision;
+
+  const lastUserMsg =
+    [...messages].reverse().find((m) => m.role === "user")?.content ?? "";
+  if (!isCrisis && needsSafetyModelCheck(lastUserMsg)) {
+    const risky = await classifySelfHarmRisk(lastUserMsg);
+    if (risky) {
+      isCrisis = true;
+      phase = "guide";
+      isFollowUp = false;
+      reason = "crisis_safety_classified";
+    }
+  }
 
   // Collect verse IDs already cited in the last 6 Krishna messages + client-passed usedVerses
   const usedVerseKeys = new Set<string>(usedVerses ?? []);
@@ -268,6 +291,7 @@ export async function POST(req: Request): Promise<Response> {
   let temperature = 0.6;
   let allowedVerseKeys: Set<string> = new Set();
   let rejectHeartbreakLeak = false;
+  let retrievedVerseSpeakers: Array<{ key: string; speaker: string }> = [];
 
   if (isCrisis) {
     systemPrompt = buildCrisisSystemPrompt(language);
@@ -300,6 +324,20 @@ export async function POST(req: Request): Promise<Response> {
     allowedVerseKeys = new Set(
       retrieved.verses.map((v) => `${v.chapter}:${v.verse}`)
     );
+    retrievedVerseSpeakers = retrieved.verses.map((v) => ({
+      key: `${v.chapter}:${v.verse}`,
+      speaker: v.speaker ?? "krishna",
+    }));
+    const hasArjunaPair =
+      retrievedVerseSpeakers.some((v) => v.key === "6:34") &&
+      retrievedVerseSpeakers.some((v) => v.key === "6:35");
+    const practicalAngle =
+      PRACTICAL_ANGLES[Math.floor(Math.random() * PRACTICAL_ANGLES.length)];
+    const allowScreenTimerSteps =
+      /phone|mobile|screen|scroll|reels|instagram|youtube|focus|concentrat|distract|फ़ोन|मोबाइल|स्क्रीन|ध्यान|भटक/i.test(
+        userTextCombined
+      );
+
     systemPrompt = buildKrishnaSystemPrompt(language, profile, {
       characterBrief: retrieved.characterBrief,
       knowledgeBlock: retrieved.knowledgeBlock,
@@ -307,6 +345,9 @@ export async function POST(req: Request): Promise<Response> {
       excludeVerses: Array.from(usedVerseKeys).map((k) => k.replace(":", ".")),
       noVerseFits: retrieved.verses.length === 0,
       previousSteps,
+      practicalAngle,
+      allowScreenTimerSteps,
+      hasArjunaPair,
     });
     maxTokens = 600;
     temperature = 0.6;
@@ -325,6 +366,7 @@ export async function POST(req: Request): Promise<Response> {
     allowedVerseKeys,
     usedVerseKeys,
     rejectHeartbreakLeak,
+    retrievedVerseSpeakers,
   });
 
   return new Response(stream, {

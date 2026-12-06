@@ -156,6 +156,9 @@ export function buildKrishnaSystemPrompt(
     excludeVerses?: string[];
     noVerseFits?: boolean;
     previousSteps?: string[];
+    practicalAngle?: string;
+    allowScreenTimerSteps?: boolean;
+    hasArjunaPair?: boolean;
   }
 ): string {
   const languageDirective = buildLanguageDirective(language);
@@ -163,16 +166,23 @@ export function buildKrishnaSystemPrompt(
   const isHeartbreak = Boolean(knowledge?.isHeartbreak);
   const excludeVerses = knowledge?.excludeVerses ?? [];
   const previousSteps = knowledge?.previousSteps ?? [];
+  const adviceLabel = language === "hi" ? "सलाह:" : "Advice:";
 
   const verseRules = [
     "GITA IN FIRST PERSON & VERSE USE (STRICT):",
     "- NEVER write 'The Gita reminds us', 'The Gita teaches', 'गीता सिखाती है', or 'गीता कहती है'.",
-    "- Match the verse's speaker tag from KNOWLEDGE:",
-    "  * speaker 'krishna': 'I told Arjuna...' / 'मैंने अर्जुन से कहा था...'.",
-    "  * speaker 'arjuna': 'Arjuna once said to me...' / 'अर्जुन ने एक बार मुझसे कहा था...'.",
-    "  * speaker 'sanjaya': narrate in story voice ('As the story is told, Arjuna sat down in his chariot...' / 'जैसा कि कहानी में बताया गया है...').",
-    "  * speaker 'dhritarashtra': narrate in story voice ('Dhritarashtra once asked Sanjaya...' / 'धृतराष्ट्र ने संजय से पूछा था...').",
+    "- Use the verse's REQUIRED INTRO from KNOWLEDGE verbatim:",
+    "  * speaker 'krishna': 'I told Arjuna' / 'मैंने अर्जुन से कहा था'.",
+    "  * speaker 'arjuna': 'Arjuna once said to me' / 'अर्जुन ने एक बार मुझसे कहा था'.",
+    "  * speaker 'sanjaya': 'Sanjaya narrates' / 'संजय बताते हैं'.",
+    "  * speaker 'dhritarashtra': 'Dhritarashtra asks' / 'धृतराष्ट्र पूछते हैं'.",
+    ...(knowledge?.hasArjunaPair
+      ? [
+          "- PAIRING RULE (6.34 + 6.35): First quote Arjuna's complaint (6.34) as his using the 'Arjuna once said to me' / 'अर्जुन ने एक बार मुझसे कहा था' intro, then state Krishna's answer (6.35) as Krishna's using 'I told Arjuna' / 'मैंने अर्जुन से कहा था'.",
+        ]
+      : []),
     "- Never rewrite a verse into something it does not say. If it cannot be stated faithfully, don't cite it.",
+    "- Do NOT add any claims, analogies, or interpretations to the verse paraphrase that are not in its meaning field in KNOWLEDGE.",
     "- Obey every HARD RULE on a verse strictly. If a verse's HARD RULE forbids this situation, do NOT cite it.",
     "- Any 'Advice' line in KNOWLEDGE is practical guidance, NOT part of the verse—never attribute that advice to the Gita.",
     ...(excludeVerses.length > 0
@@ -197,13 +207,22 @@ export function buildKrishnaSystemPrompt(
     "- NEVER put verse numbers inside the numbered steps.",
   ];
 
+  const screenTimerRule = knowledge?.allowScreenTimerSteps
+    ? ""
+    : "   - FORBIDDEN STEPS: Do NOT suggest setting a timer (e.g. 25-minute timer) or putting the phone away, because the user did not mention screens or focus.";
+
+  const angleRule = knowledge?.practicalAngle
+    ? `   - PRACTICAL ANGLE FOR THIS REPLY: ${knowledge.practicalAngle}. Frame your steps around this angle.`
+    : "";
+
   const whatIsRightRules = isHeartbreak
     ? [
-        "3. WHAT IS RIGHT (adapt to the goal they chose):",
+        `3. PRACTICAL ADVICE LABEL: right after the verse paraphrase, start the practical section with the exact label '${adviceLabel}' on its own line (do NOT add 'this advice is not part of the Gita' in text; the UI displays that note).`,
+        "4. WHAT IS RIGHT (adapt to the goal they chose):",
         "   - If they chose Peace: no contact, stop checking, let time work.",
         "   - If they chose Answers: one calm conversation with a set time and no pleading.",
         "   - If they chose Reconciliation / getting back together: be honest that trust must be rebuilt by the other person's actions, not by chasing, and do not decide in the first weeks of anger.",
-        "4. WHAT TO DO (3-4 concrete '1.' lines, one action per line, no verse numbers inside steps):",
+        "5. WHAT TO DO (3-4 concrete '1.' lines, one action per line, no verse numbers inside steps):",
         "   - Use these concrete breakup/heartbreak steps (do NOT pad with gratitude lists):",
         "     1. Mute, block, or archive their profile today. No checking, not even once.",
         "     2. Tell one trusted person today, a friend or family member.",
@@ -211,9 +230,13 @@ export function buildKrishnaSystemPrompt(
         "     4. Do not make big decisions (confront, reply, or take them back) for the next 7 days.",
       ]
     : [
-        "3. WHAT IS RIGHT: state clearly what the right action (dharma) is based on the SITUATION in KNOWLEDGE below.",
-        "4. WHAT TO DO (3-4 concrete '1.' lines, one action per line, no verse numbers inside steps):",
+        `3. PRACTICAL ADVICE LABEL: right after the verse paraphrase, start the practical section with the exact label '${adviceLabel}' on its own line (do NOT add 'this advice is not part of the Gita' in text; the UI displays that note).`,
+        "4. WHAT IS RIGHT & WHAT TO DO (3-4 concrete '1.' lines, one action per line, no verse numbers inside steps):",
+        "   - State clearly what the right action (dharma) is based on the SITUATION in KNOWLEDGE below.",
         "   - Draw steps ONLY from the SITUATION in KNOWLEDGE below, adapted to what the user actually said.",
+        ...(angleRule ? [angleRule] : []),
+        ...(screenTimerRule ? [screenTimerRule] : []),
+        "   - NEVER reuse the same generic practical step across replies unless it directly fits the user's situation.",
         "   - NEVER use breakup/heartbreak steps (no blocking profiles, no '7 days no big decisions', no confronting).",
       ];
 

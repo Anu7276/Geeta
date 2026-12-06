@@ -62,8 +62,24 @@ const DETAIL_MARKERS = [
   /लगता/,
 ];
 
+const HOPELESSNESS_PATTERNS = [
+  /\bhopeless\b/i,
+  /\bwant to give up\b/i,
+  /\bgive up on life\b/i,
+  /\bno reason to live\b/i,
+  /\btired of living\b/i,
+  /\bno point in living\b/i,
+  /जीने का मन नहीं/,
+  /हार मान/,
+  /सब खत्म/,
+];
+
 export function isCrisisMessage(text: string): boolean {
   return CRISIS_PATTERNS.some((re) => re.test(text));
+}
+
+export function needsSafetyModelCheck(text: string): boolean {
+  return HOPELESSNESS_PATTERNS.some((re) => re.test(text));
 }
 
 export function hasPriorGuideReply(messages: PhaseMessage[]): boolean {

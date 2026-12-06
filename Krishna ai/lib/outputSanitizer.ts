@@ -44,6 +44,8 @@ export function sanitizeBannedWording(text: string): string {
   return text
     .replace(/(?:यही\s+)?तुमने\s+बताया\s*(?:कि\s*|,|:|—|-)?\s*/g, "")
     .replace(/\byou\s+told\s+me\s*(?:that\s*|,|:|—|-)?\s*/gi, "")
+    .replace(/\b(?:This\s+)?[Aa]dvice\s+is\s+not\s+part\s+of\s+the\s+Gita\.?\s*/g, "")
+    .replace(/यह\s+सलाह\s+गीता\s+का\s+हिस्सा\s+नहीं\s+है[।.]?\s*/g, "")
     .replace(/[ \t]{2,}/g, " ");
 }
 

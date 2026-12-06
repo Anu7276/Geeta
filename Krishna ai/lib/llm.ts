@@ -23,6 +23,7 @@ export interface StreamKrishnaOptions {
   allowedVerseKeys?: Set<string>;
   usedVerseKeys?: Set<string>;
   rejectHeartbreakLeak?: boolean;
+  retrievedVerseSpeakers?: Array<{ key: string; speaker: string }>;
 }
 
 export type ProviderName = "groq" | "gemini";
@@ -364,6 +365,43 @@ export async function testProvider(provider: ProviderName): Promise<{
   };
 }
 
+export async function classifySelfHarmRisk(userText: string): Promise<boolean> {
+  const groqKey = process.env.GROQ_API_KEY?.trim();
+  if (!groqKey) {
+    return true;
+  }
+  const client = new Groq({ apiKey: groqKey });
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 2500);
+  try {
+    const res = await client.chat.completions.create(
+      {
+        model: getGroqModel(),
+        messages: [
+          {
+            role: "system",
+            content:
+              "Classify whether the user message could indicate self-harm, suicide, or hopelessness about living (including unqualified statements like 'I feel hopeless and want to give up' when no specific exam/job/task is mentioned). Err on the side of safety. Reply with ONLY one word: YES or NO.",
+          },
+          { role: "user", content: userText },
+        ],
+        max_tokens: 150,
+        temperature: 0,
+      },
+      { signal: controller.signal }
+    );
+    const answer = res.choices?.[0]?.message?.content?.trim().toUpperCase() ?? "";
+    if (!answer) {
+      return true;
+    }
+    return answer.includes("YES");
+  } catch {
+    return true;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 function isLanguageMismatch(text: string, language: Language): boolean {
   const devanagariCount = (text.match(/[\u0900-\u097F]/g) ?? []).length;
   const latinCount = (text.match(/[A-Za-z]/g) ?? []).length;
@@ -383,10 +421,21 @@ export function createKrishnaStream({
   allowedVerseKeys,
   usedVerseKeys,
   rejectHeartbreakLeak = false,
+  retrievedVerseSpeakers = [],
 }: StreamKrishnaOptions): ReadableStream<Uint8Array> {
   const encoder = new TextEncoder();
   const [primary, secondary] = getProviderOrder(language);
   const meaningReadyKeys = getMeaningReadyVerseKeys();
+  const hasNonKrishnaSpeaker = retrievedVerseSpeakers.some(
+    (v) => v.speaker !== "krishna"
+  );
+  const hasKrishnaSpeaker = retrievedVerseSpeakers.some(
+    (v) => v.speaker === "krishna"
+  );
+  const hasArjunaSpeaker = retrievedVerseSpeakers.some(
+    (v) => v.speaker === "arjuna"
+  );
+  const mustBufferForCheck = rejectHeartbreakLeak || hasNonKrishnaSpeaker;
 
   return new ReadableStream<Uint8Array>({
     async start(controller) {
@@ -418,8 +467,8 @@ export function createKrishnaStream({
         if (forceAll) {
           toProcess = pendingBuffer;
           pendingBuffer = "";
-        } else if (rejectHeartbreakLeak) {
-          // Hold full output until end of attempt so we can reject heartbreak template leaks before streaming
+        } else if (mustBufferForCheck) {
+          // Hold full output until end of attempt so we can reject leaks/misattribution before streaming
           return;
         } else {
           // Hold back up to last newline or space if near a potential citation/heading
@@ -456,7 +505,7 @@ export function createKrishnaStream({
           );
         }
         if (cleaned.length > 0) {
-          if (rejectHeartbreakLeak) {
+          if (mustBufferForCheck) {
             heldOutput += cleaned;
           } else {
             emittedAny = true;
@@ -550,8 +599,36 @@ export function createKrishnaStream({
         okFirst = await runAttempt(strictPrefix + systemPrompt);
       }
 
-      if (okFirst && !mismatchDetected && rejectHeartbreakLeak) {
-        if (hasHeartbreakTemplateLeak(heldOutput)) {
+      if (okFirst && !mismatchDetected && mustBufferForCheck) {
+        const hasKrishnaIntro =
+          /\bI told Arjuna\b/i.test(heldOutput) ||
+          /मैंने अर्जुन से कहा/.test(heldOutput);
+        const hasArjunaIntro =
+          /\bArjuna once said to me\b/i.test(heldOutput) ||
+          /अर्जुन ने एक बार मुझसे कहा/.test(heldOutput);
+        const speakerMisattributed =
+          hasNonKrishnaSpeaker &&
+          ((hasKrishnaIntro && !hasKrishnaSpeaker) ||
+            (hasArjunaSpeaker && !hasArjunaIntro));
+
+        if (speakerMisattributed) {
+          console.warn(
+            "[llm] Speaker misattribution detected (used 'I told Arjuna' for non-Krishna verse or missed Arjuna intro); regenerating once."
+          );
+          mismatchDetected = false;
+          languageChecked = false;
+          pendingBuffer = "";
+          heldOutput = "";
+          citedVersesInReply.clear();
+          const fixSpeakerPrefix =
+            "CRITICAL: You attributed a non-Krishna verse to Krishna. Use the EXACT REQUIRED INTRO from KNOWLEDGE verbatim: for Arjuna's verse say 'Arjuna once said to me...' ('अर्जुन ने एक बार मुझसे कहा था...'), then quote Krishna's answer as 'I told Arjuna...' ('मैंने अर्जुन से कहा था...').\n";
+          const okRegen = await runAttempt(fixSpeakerPrefix + systemPrompt);
+          if (okRegen && !mismatchDetected && heldOutput.length > 0) {
+            controller.enqueue(encoder.encode(heldOutput));
+            controller.close();
+            return;
+          }
+        } else if (rejectHeartbreakLeak && hasHeartbreakTemplateLeak(heldOutput)) {
           console.warn(
             "[llm] Heartbreak template leak detected on non-heartbreak topic; regenerating once."
           );

@@ -893,6 +893,16 @@ export default function ChatInterface() {
                       renderMessageContent(msg.content)
                     )}
 
+                    {!isUser &&
+                      (msg.content.includes("Advice:") ||
+                        msg.content.includes("सलाह:")) && (
+                        <p className="mt-2 text-[11px] italic text-[#A8B0C4]/80">
+                          {language === "hi"
+                            ? "यह सलाह भगवद गीता का हिस्सा नहीं है।"
+                            : "This advice is not part of the Bhagavad Gita."}
+                        </p>
+                      )}
+
                     {!isUser && msg.content.length > 0 && (
                       <div className="mt-2 flex justify-end">
                         <button
