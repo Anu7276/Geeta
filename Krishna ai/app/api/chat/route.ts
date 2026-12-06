@@ -6,6 +6,7 @@ import {
   type Language,
   type UserProfile,
 } from "@/lib/krishnaPrompt";
+import { getFixedCrisisReply } from "@/lib/helplines";
 import { matchThemes, retrieveKnowledge } from "@/lib/knowledge";
 import {
   extractNumberedSteps,
@@ -180,13 +181,6 @@ function validateChatPayload(
   };
 }
 
-function getFixedCrisisReply(language: Language): string {
-  if (language === "hi") {
-    return "मित्र, तुम्हारी ज़िन्दगी बहुत कीमती है और तुम अकेले नहीं हो। कृपया अभी किसी भरोसेमंद दोस्त, परिवार के सदस्य या पास के किसी व्यक्ति से बात करो। भारत में तुम अभी Tele-MANAS हेल्पलाइन 14416 या 1-800-891-4416 (24/7, निःशुल्क) पर कॉल कर सकते हो, या अगर किसी अन्य देश में हो तो अपने नज़दीकी इमरजेंसी नंबर पर तुरंत संपर्क करो।";
-  }
-  return "Your life truly matters, and you are not alone. Please reach out right now to a trusted friend, family member, or someone nearby who can be with you. In India, you can call Tele-MANAS at 14416 or 1-800-891-4416 (24/7, free and confidential), or contact your local emergency number if you are outside India.";
-}
-
 function jsonError(error: string, status: number): Response {
   return Response.json({ error }, { status });
 }
@@ -228,6 +222,7 @@ export async function POST(req: Request): Promise<Response> {
     [...messages].reverse().find((m) => m.role === "user")?.content ?? "";
 
   let appendSafetyFooter = false;
+  let safetyPatternMatched = false;
   let classifierCalls = 0;
   const mockFail =
     process.env.NODE_ENV !== "production" &&
@@ -258,6 +253,7 @@ export async function POST(req: Request): Promise<Response> {
 
     // 3. LLM safety classifier runs AFTER rate limit for indirect/ambiguous hopelessness.
     if (needsSafetyModelCheck(lastUserMsg)) {
+      safetyPatternMatched = true;
       const cls = await classifySelfHarmRisk(lastUserMsg, { mockFail });
       classifierCalls = cls.llmCalls;
       if (cls.isCrisis) {
@@ -460,6 +456,7 @@ export async function POST(req: Request): Promise<Response> {
     retrievedVerseMeanings,
     retrievedVerseMaxScore,
     isCrisis,
+    safetyPatternMatched,
     appendSafetyFooter,
     onComplete: cacheKey
       ? async (finalText) => {

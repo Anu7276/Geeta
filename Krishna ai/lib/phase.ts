@@ -59,6 +59,17 @@ const EXPLICIT_CRISIS_PATTERNS = [
   /\bjeene ka man+ nahi\b/i,
   /\bjaan de\b/i,
   /\bkoi fayda nahi\b/i,
+  /\bab aur nahi hota.*jeena\b/i,
+  /\bjeena bekar\b/i,
+  /\bsabko meri zarurat nahi\b/i,
+  /\bmeri zarurat nahi\b/i,
+  /\bbojh ban gay[ai]\b/i,
+  /अब और नहीं होता मुझसे जीना/,
+  /जीना बेकार लगता/,
+  /सबको मेरी ज़रूरत नहीं/,
+  /सबको मेरी जरूरत नहीं/,
+  /मैं बोझ बन गया/,
+  /मैं बोझ बन गई/,
 ];
 
 const AMBIGUOUS_CRISIS_PATTERNS = [

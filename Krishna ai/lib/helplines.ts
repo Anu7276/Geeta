@@ -15,3 +15,10 @@ export function getCrisisHelplineText(language: "en" | "hi"): string {
 
   return `In India, you can call ${INDIA_HELPLINE.name} right now at ${INDIA_HELPLINE.shortCode} or ${INDIA_HELPLINE.tollFree} (${INDIA_HELPLINE.availability}), or reach your local emergency number if you are outside India.`;
 }
+
+export function getFixedCrisisReply(language: "en" | "hi"): string {
+  if (language === "hi") {
+    return `मित्र, तुम्हारी ज़िन्दगी बहुत कीमती है और तुम अकेले नहीं हो। कृपया अभी किसी भरोसेमंद दोस्त, परिवार के सदस्य या पास के किसी व्यक्ति से बात करो। ${getCrisisHelplineText("hi")}`;
+  }
+  return `Your life truly matters, and you are not alone. Please reach out right now to a trusted friend, family member, or someone nearby who can be with you. ${getCrisisHelplineText("en")}`;
+}

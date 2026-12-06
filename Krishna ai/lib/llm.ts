@@ -1,6 +1,6 @@
 import { ApiError, GoogleGenAI } from "@google/genai";
 import Groq from "groq-sdk";
-import { getCrisisHelplineText } from "./helplines";
+import { getFixedCrisisReply } from "./helplines";
 import { getMeaningReadyVerseKeys } from "./knowledge";
 import type { Language } from "./krishnaPrompt";
 import {
@@ -29,6 +29,7 @@ export interface StreamKrishnaOptions {
   retrievedVerseMeanings?: string[];
   retrievedVerseMaxScore?: number;
   isCrisis?: boolean;
+  safetyPatternMatched?: boolean;
   appendSafetyFooter?: boolean;
   onComplete?: (finalText: string) => void | Promise<void>;
 }
@@ -76,13 +77,9 @@ function getTimeoutMs(provider: ProviderName): number {
     : GROQ_FIRST_TOKEN_TIMEOUT_MS;
 }
 
-function getFallbackMessage(language: Language, isCrisis = false): string {
-  if (isCrisis) {
-    const helpline = getCrisisHelplineText(language);
-    if (language === "hi") {
-      return `मित्र, तुम्हारी ज़िन्दगी बहुत कीमती है और तुम अकेले नहीं हो। कृपया अभी किसी भरोसेमंद दोस्त या परिवार के सदस्य से बात करो। ${helpline}`;
-    }
-    return `My friend, your life truly matters and you are not alone. Please reach out to a trusted friend or family member right now. ${helpline}`;
+function getFallbackMessage(language: Language, isCrisisOrSafety = false): string {
+  if (isCrisisOrSafety) {
+    return getFixedCrisisReply(language);
   }
   if (language === "hi") {
     return "मित्र, इस समय मेरे विचार कुछ क्षण के लिए शांत हो गए हैं और मैं तुरंत उत्तर नहीं दे पा रहा हूँ। कृपया एक पल रुककर फिर से अपनी बात कहें — मैं यहीं हूँ और तुम्हारी बात सुनने के लिए तैयार हूँ।";
@@ -524,6 +521,7 @@ export function createKrishnaStream({
   noVerseRetrieved = false,
   retrievedVerseMeanings = [],
   isCrisis = false,
+  safetyPatternMatched = false,
   appendSafetyFooter = false,
   onComplete,
 }: StreamKrishnaOptions): ReadableStream<Uint8Array> {
@@ -856,10 +854,11 @@ export function createKrishnaStream({
         `[llm] Both providers (${primary}, ${secondary}) failed before first token; sending in-character fallback.`
       );
 
-      const fallbackMsg = getFallbackMessage(language, isCrisis);
+      const useCrisisFallback = isCrisis || safetyPatternMatched;
+      const fallbackMsg = getFallbackMessage(language, useCrisisFallback);
       controller.enqueue(
         encoder.encode(
-          appendSafetyFooter && !isCrisis
+          appendSafetyFooter && !useCrisisFallback
             ? fallbackMsg + getSafetyFooterText(language)
             : fallbackMsg
         )
