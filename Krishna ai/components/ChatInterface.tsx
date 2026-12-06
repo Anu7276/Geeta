@@ -963,7 +963,6 @@ export default function ChatInterface() {
         <form onSubmit={handleSubmit} className="flex items-end gap-2">
           <textarea
             rows={1}
-            maxLength={500}
             value={input}
             onChange={(e) => setInput(e.target.value)}
             onKeyDown={handleKeyDown}

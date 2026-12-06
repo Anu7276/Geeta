@@ -14,14 +14,7 @@ import {
 } from "@/lib/outputSanitizer";
 import { determinePhase, needsSafetyModelCheck } from "@/lib/phase";
 import {
-  checkDailyGlobalBudget,
-  checkRateLimit,
-  getClientIp,
-  getFriendlyDailyBudgetMessage,
-  getFriendlyRateLimitMessage,
-  getTrialRateLimits,
   isSuspiciousBotRequest,
-  recordDailyLlmCalls,
 } from "@/lib/rateLimit";
 import {
   buildChatCacheKey,
@@ -47,7 +40,6 @@ console.info("[api/chat] Startup config:", {
 });
 
 const MAX_MESSAGES = 20;
-const MAX_MESSAGE_LENGTH = 500;
 const MAX_PROFILE_FIELD_LENGTH = 200;
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
@@ -104,13 +96,6 @@ function validateChatPayload(
       return {
         ok: false,
         error: `messages[${i}].content must be a non-empty string.`,
-      };
-    }
-
-    if (content.length > MAX_MESSAGE_LENGTH) {
-      return {
-        ok: false,
-        error: `messages[${i}].content cannot exceed ${MAX_MESSAGE_LENGTH} characters.`,
       };
     }
 
@@ -228,30 +213,9 @@ export async function POST(req: Request): Promise<Response> {
     process.env.NODE_ENV !== "production" &&
     req.headers.get("x-mock-classifier-fail") === "1";
 
-  // 1. Cheap keyword crisis check runs FIRST (before rate limit, Redis, or LLM).
-  // 2. Rate limit runs next for non-keyword-crisis requests.
+  // 1. Cheap keyword crisis check runs FIRST.
+  // 2. LLM safety classifier runs for indirect/ambiguous hopelessness (daily/hourly limits disabled for now).
   if (!isCrisis) {
-    const clientIp = getClientIp(req);
-    const rateLang = req.headers
-      .get("accept-language")
-      ?.toLowerCase()
-      .includes("hi")
-      ? "hi"
-      : language;
-    const rate = await checkRateLimit("chat", clientIp, getTrialRateLimits());
-    if (!rate.allowed) {
-      return jsonError(
-        getFriendlyRateLimitMessage(rateLang, rate.reason),
-        rate.status ?? 429
-      );
-    }
-
-    const budget = await checkDailyGlobalBudget();
-    if (!budget.allowed) {
-      return jsonError(getFriendlyDailyBudgetMessage(rateLang), 503);
-    }
-
-    // 3. LLM safety classifier runs AFTER rate limit for indirect/ambiguous hopelessness.
     if (needsSafetyModelCheck(lastUserMsg)) {
       safetyPatternMatched = true;
       const cls = await classifySelfHarmRisk(lastUserMsg, { mockFail });
@@ -295,9 +259,6 @@ export async function POST(req: Request): Promise<Response> {
 
   // Flagged crisis messages (keyword OR classifier): skip verse retrieval, cache, and LLM; return fixed crisis reply
   if (isCrisis) {
-    if (classifierCalls > 0) {
-      void recordDailyLlmCalls(classifierCalls);
-    }
     const prepMs = Math.round(performance.now() - reqStartMs);
     console.info(
       `[api/chat] phase=guide reason=${reason} crisis=true verses=none llmCalls=${classifierCalls} prepMs=${prepMs}`
@@ -326,9 +287,6 @@ export async function POST(req: Request): Promise<Response> {
   if (cacheKey) {
     const cachedReply = await getCachedChatReply(cacheKey);
     if (cachedReply) {
-      if (classifierCalls > 0) {
-        void recordDailyLlmCalls(classifierCalls);
-      }
       const prepMs = Math.round(performance.now() - reqStartMs);
       console.info(
         `[api/chat] phase=${phase} cache=HIT crisis=false llmCalls=${classifierCalls} prepMs=${prepMs}`
@@ -440,7 +398,6 @@ export async function POST(req: Request): Promise<Response> {
   }
 
   const estimatedLlmCalls = classifierCalls + 1;
-  void recordDailyLlmCalls(estimatedLlmCalls);
   const prepMs = Math.round(performance.now() - reqStartMs);
   console.info(
     `[api/chat] phase=${phase} reason=${reason} crisis=${isCrisis} followUp=${isFollowUp} verses=${retrievedVerseScoreLogs.join(",") || "none"} llmCalls=${estimatedLlmCalls} prepMs=${prepMs}`
