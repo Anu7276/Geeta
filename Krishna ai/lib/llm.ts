@@ -38,8 +38,8 @@ export interface ProviderFailureDetails {
   timeoutHit: boolean;
 }
 
-const GROQ_FIRST_TOKEN_TIMEOUT_MS = 8000;
-const GEMINI_FIRST_TOKEN_TIMEOUT_MS = 15000;
+const GROQ_FIRST_TOKEN_TIMEOUT_MS = 20000;
+const GEMINI_FIRST_TOKEN_TIMEOUT_MS = 20000;
 const DEFAULT_GROQ_MODEL = "openai/gpt-oss-120b";
 const DEFAULT_GEMINI_MODEL = "gemini-2.5-flash";
 
@@ -597,8 +597,33 @@ export function createKrishnaStream({
           return true;
         }
 
+        // Retry primary provider once before falling back to secondary
         console.warn(
-          `[llm] Primary provider (${primary}) failed before first token; falling back to ${secondary}.`
+          `[llm] Primary provider (${primary}) failed before first token; retrying once.`
+        );
+        const retryResult = await attemptProvider(
+          primary,
+          messages,
+          promptToUse,
+          maxTokens,
+          temperature,
+          emit
+        );
+        if (retryResult.ok) {
+          flushSanitized(true);
+          if (!mismatchDetected) {
+            console.info(`[llm] Stream completed using primary provider retry: ${primary}`);
+          }
+          return true;
+        }
+        logProviderFailure(retryResult.details, "primary-retry");
+        if (retryResult.hasYielded || emittedAny || pendingBuffer.length > 0) {
+          flushSanitized(true);
+          return true;
+        }
+
+        console.warn(
+          `[llm] Primary provider (${primary}) retry failed before first token; falling back to ${secondary}.`
         );
 
         const secondaryResult = await attemptProvider(

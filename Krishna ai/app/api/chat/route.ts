@@ -184,15 +184,22 @@ const PRACTICAL_ANGLES = [
 ] as const;
 
 export async function POST(req: Request): Promise<Response> {
-  void warmEdgeTts();
-  if (isSuspiciousBotRequest(req)) {
-    return jsonError("Forbidden.", 403);
-  }
-  const clientIp = getClientIp(req);
-  const rate = checkRateLimit("chat", clientIp, CHAT_LIMITS);
-  if (!rate.allowed) {
-    return jsonError(getFriendlyRateLimitMessage("en", rate.reason), 429);
-  }
+  try {
+    void warmEdgeTts();
+    if (isSuspiciousBotRequest(req)) {
+      return jsonError("Forbidden.", 403);
+    }
+    const clientIp = getClientIp(req);
+    const rateLang = req.headers
+      .get("accept-language")
+      ?.toLowerCase()
+      .includes("hi")
+      ? "hi"
+      : "en";
+    const rate = checkRateLimit("chat", clientIp, CHAT_LIMITS);
+    if (!rate.allowed) {
+      return jsonError(getFriendlyRateLimitMessage(rateLang, rate.reason), 429);
+    }
 
   let rawBody: unknown;
   try {
@@ -349,4 +356,12 @@ export async function POST(req: Request): Promise<Response> {
       "X-Krishna-Crisis": isCrisis ? "true" : "false",
     },
   });
+  } catch (err) {
+    const code = err instanceof Error ? err.name : "CHAT_ERROR";
+    console.error(`[api/chat] Unexpected error code=${code}`);
+    return jsonError(
+      "Unable to process your request right now. Please try again in a moment.",
+      500
+    );
+  }
 }
