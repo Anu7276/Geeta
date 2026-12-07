@@ -1,9 +1,13 @@
 'use client';
 
-import { useEffect, useState } from 'react';
-import Link from 'next/link';
+import { useCallback, useEffect, useState } from 'react';
 import { supabase } from '@/lib/supabase';
 import { todayLocal, addDays } from '@/lib/date';
+import PageHeader from '@/frontend/components/PageHeader';
+import GlassCard from '@/frontend/components/GlassCard';
+import TimerRing from '@/frontend/components/TimerRing';
+import DurationChips from '@/frontend/components/DurationChips';
+import FocusComparison from '@/frontend/components/FocusComparison';
 
 const OPTIONS = [1, 15, 25, 45];
 
@@ -11,6 +15,23 @@ function fmt(totalSeconds: number) {
     const m = Math.floor(totalSeconds / 60);
     const s = totalSeconds % 60;
     return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+}
+
+async function fetchFocusTotals(today: string, yesterday: string) {
+    const { data, error } = await supabase
+        .from('focus_sessions')
+        .select('date, duration_seconds')
+        .in('date', [today, yesterday]);
+    if (error) {
+        return { error: error.message, todaySec: 0, yesterdaySec: 0 };
+    }
+    let todaySec = 0;
+    let yesterdaySec = 0;
+    (data ?? []).forEach((s) => {
+        if (s.date === today) todaySec += s.duration_seconds;
+        else yesterdaySec += s.duration_seconds;
+    });
+    return { error: null, todaySec, yesterdaySec };
 }
 
 export default function FocusPage() {
@@ -26,46 +47,52 @@ export default function FocusPage() {
     const yesterday = addDays(today, -1);
     const running = endAt !== null;
 
-    async function loadTotals() {
-        const { data, error } = await supabase
-            .from('focus_sessions')
-            .select('date, duration_seconds')
-            .in('date', [today, yesterday]);
-        if (error) {
-            setError(error.message);
+    const loadTotals = useCallback(async () => {
+        const result = await fetchFocusTotals(today, yesterday);
+        if (result.error) {
+            setError(result.error);
             return;
         }
-        let t = 0;
-        let y = 0;
-        (data ?? []).forEach((s) => {
-            if (s.date === today) t += s.duration_seconds;
-            else y += s.duration_seconds;
-        });
-        setTodaySec(t);
-        setYesterdaySec(y);
-    }
+        setTodaySec(result.todaySec);
+        setYesterdaySec(result.yesterdaySec);
+    }, [today, yesterday]);
 
     useEffect(() => {
-        loadTotals();
-    }, []);
+        let cancelled = false;
+        fetchFocusTotals(today, yesterday).then((result) => {
+            if (cancelled) return;
+            if (result.error) {
+                setError(result.error);
+                return;
+            }
+            setTodaySec(result.todaySec);
+            setYesterdaySec(result.yesterdaySec);
+        });
+        return () => {
+            cancelled = true;
+        };
+    }, [today, yesterday]);
 
-    async function saveSession(seconds: number) {
-        if (seconds < 60) return; // ignore very short sessions
-        const { error } = await supabase
-            .from('focus_sessions')
-            .insert({ date: today, duration_seconds: seconds });
-        if (error) {
-            setError(error.message);
-            return;
-        }
-        loadTotals();
-    }
+    const saveSession = useCallback(
+        async (seconds: number) => {
+            if (seconds < 60) return; // ignore very short sessions
+            const { error } = await supabase
+                .from('focus_sessions')
+                .insert({ date: today, duration_seconds: seconds });
+            if (error) {
+                setError(error.message);
+                return;
+            }
+            loadTotals();
+        },
+        [today, loadTotals]
+    );
 
-    function reset() {
+    const reset = useCallback(() => {
         setStartedAt(null);
         setEndAt(null);
         setRemaining(minutes * 60);
-    }
+    }, [minutes]);
 
     // Countdown: uses the end time, so it stays correct even if the tab is in the background
     useEffect(() => {
@@ -80,7 +107,7 @@ export default function FocusPage() {
             }
         }, 500);
         return () => clearInterval(id);
-    }, [endAt]);
+    }, [endAt, minutes, saveSession, reset]);
 
     function start() {
         const now = Date.now();
@@ -123,65 +150,73 @@ export default function FocusPage() {
         yesterdaySec > 0 ? Math.min(100, Math.round((todaySec / yesterdaySec) * 100)) : 0;
 
     return (
-        <main className="mx-auto max-w-md p-4">
-            <Link href="/today" className="text-sm text-blue-600">
-                ← Back to Today
-            </Link>
-            <h1 className="mb-4 mt-2 text-2xl font-bold">Focus Mode</h1>
+        <div>
+            <PageHeader
+                title="Focus Mode"
+                subtitle="Stay in the zone, then beat yesterday"
+            />
 
-            {error && <p className="mb-3 text-sm text-red-600">Error: {error}</p>}
+            {error && (
+                <GlassCard className="mb-4 p-4">
+                    <p className="text-sm" style={{ color: 'var(--text)' }}>
+                        Error: {error}
+                    </p>
+                </GlassCard>
+            )}
 
-            {/* Timer */}
-            <div className="rounded-xl border p-6 text-center shadow-sm">
-                <div className="text-6xl font-bold tabular-nums">{fmt(remaining)}</div>
+            <div className="grid gap-6 lg:grid-cols-2 lg:items-start">
+                {/* Timer */}
+                <GlassCard className="flex flex-col items-center gap-6 p-6 text-center">
+                    <TimerRing
+                        remainingSeconds={remaining}
+                        totalSeconds={minutes * 60}
+                        running={running}
+                        formatTime={fmt}
+                    />
 
-                {!running && (
-                    <div className="mt-4 flex justify-center gap-2">
-                        {OPTIONS.map((m) => (
+                    <DurationChips
+                        options={OPTIONS}
+                        selected={minutes}
+                        disabled={running}
+                        onSelect={pickMinutes}
+                    />
+
+                    <div>
+                        {!running ? (
                             <button
-                                key={m}
-                                onClick={() => pickMinutes(m)}
-                                className={`rounded-lg border px-3 py-1 ${minutes === m ? 'bg-blue-600 text-white' : ''
-                                    }`}
+                                type="button"
+                                onClick={start}
+                                aria-label="Start focus session"
+                                className="btn-accent min-h-[44px] min-w-[140px] px-8 text-base focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--accent-soft)]"
                             >
-                                {m} min
+                                Start
                             </button>
-                        ))}
+                        ) : (
+                            <button
+                                type="button"
+                                onClick={stopEarly}
+                                aria-label="Stop focus session"
+                                className="min-h-[44px] min-w-[140px] rounded-xl border px-8 text-base font-medium transition-all duration-150 hover:-translate-y-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--accent)] motion-reduce:transition-none motion-reduce:transform-none"
+                                style={{
+                                    background: 'var(--glass)',
+                                    borderColor: 'var(--glass-border)',
+                                    color: 'var(--text)',
+                                }}
+                            >
+                                Stop
+                            </button>
+                        )}
                     </div>
-                )}
+                </GlassCard>
 
-                <div className="mt-4">
-                    {!running ? (
-                        <button
-                            onClick={start}
-                            className="rounded-lg bg-blue-600 px-6 py-2 text-white"
-                        >
-                            Start
-                        </button>
-                    ) : (
-                        <button onClick={stopEarly} className="rounded-lg border px-6 py-2">
-                            Stop
-                        </button>
-                    )}
-                </div>
+                {/* Comparison */}
+                <FocusComparison
+                    todayMin={todayMin}
+                    yesterdayMin={yesterdayMin}
+                    percent={pct}
+                    message={message}
+                />
             </div>
-
-            {/* Comparison */}
-            <div className="mt-4 rounded-xl border p-4 shadow-sm">
-                <div className="flex justify-between text-sm text-gray-500">
-                    <span>Today: {todayMin} min</span>
-                    <span>Yesterday: {yesterdayMin} min</span>
-                </div>
-                {yesterdaySec > 0 && (
-                    <div className="mt-2 h-2 w-full rounded-full bg-gray-200">
-                        <div
-                            className="h-2 rounded-full bg-green-500"
-                            style={{ width: `${pct}%` }}
-                        />
-                    </div>
-                )}
-                <p className="mt-3 font-medium">{message}</p>
-            </div>
-        </main>
+        </div>
     );
 }
