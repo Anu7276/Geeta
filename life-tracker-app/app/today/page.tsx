@@ -1,10 +1,13 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import Link from 'next/link';
 import { supabase } from '@/lib/supabase';
 import { todayLocal } from '@/lib/date';
 import { calcStreak } from '@/lib/streak';
-import HabitCard, { Habit } from '@/components/HabitCard';
+import HabitCard, { Habit } from '@/frontend/components/HabitCard';
+import PageHeader from '@/frontend/components/PageHeader';
+import GlassCard from '@/frontend/components/GlassCard';
 
 function prettyDate(dateStr: string) {
     const [y, m, d] = dateStr.split('-').map(Number);
@@ -84,28 +87,67 @@ export default function TodayPage() {
         if (error) setError(error.message);
     }
 
+    const doneCount = habits.filter((h) => (values[h.id] ?? 0) >= h.target).length;
+
     return (
-        <main className="p-4">
-            <h1 className="text-3xl font-bold">Today</h1>
-            <p className="mb-5" style={{ color: 'var(--muted)' }}>
-                {prettyDate(date)}
-            </p>
+        <div>
+            <PageHeader
+                title="Today"
+                subtitle={prettyDate(date)}
+                action={
+                    <Link
+                        href="/habits"
+                        className="inline-flex min-h-[40px] items-center rounded-xl border px-3.5 text-sm font-medium transition-transform duration-150 hover:-translate-y-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--accent)] motion-reduce:transition-none"
+                        style={{
+                            background: 'var(--glass)',
+                            borderColor: 'var(--glass-border)',
+                            color: 'var(--accent-soft)',
+                        }}
+                    >
+                        Manage habits
+                    </Link>
+                }
+            />
 
-            {error && (
-                <p className="glass mb-3 p-3 text-sm text-red-300">Error: {error}</p>
-            )}
-
-            {loading && !error && (
-                <p style={{ color: 'var(--muted)' }}>Loading your habits...</p>
-            )}
-
-            {!loading && !error && habits.length === 0 && (
-                <p className="glass p-4" style={{ color: 'var(--muted)' }}>
-                    No active habits. Turn some on in Manage.
+            {!loading && !error && habits.length > 0 && (
+                <p className="mb-4 text-sm" style={{ color: 'var(--muted)' }}>
+                    {doneCount} of {habits.length} habits done today
                 </p>
             )}
 
-            <div className="space-y-3">
+            {error && (
+                <GlassCard className="mb-4 p-4">
+                    <p className="text-sm" style={{ color: 'var(--text)' }}>
+                        Error: {error}
+                    </p>
+                </GlassCard>
+            )}
+
+            {loading && !error && (
+                <GlassCard className="p-4">
+                    <p className="text-sm" style={{ color: 'var(--muted)' }}>
+                        Loading your habits...
+                    </p>
+                </GlassCard>
+            )}
+
+            {!loading && !error && habits.length === 0 && (
+                <GlassCard className="p-5">
+                    <p className="text-sm" style={{ color: 'var(--muted)' }}>
+                        No active habits. Turn some on in{' '}
+                        <Link
+                            href="/habits"
+                            className="underline"
+                            style={{ color: 'var(--accent-soft)' }}
+                        >
+                            Manage
+                        </Link>
+                        .
+                    </p>
+                </GlassCard>
+            )}
+
+            <div className="grid gap-4 md:grid-cols-2">
                 {habits.map((h, i) => (
                     <HabitCard
                         key={h.id}
@@ -117,6 +159,6 @@ export default function TodayPage() {
                     />
                 ))}
             </div>
-        </main>
+        </div>
     );
 }

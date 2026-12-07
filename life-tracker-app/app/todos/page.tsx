@@ -1,8 +1,12 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import Link from 'next/link';
 import { supabase } from '@/lib/supabase';
+import { todayLocal } from '@/lib/date';
+import PageHeader from '@/frontend/components/PageHeader';
+import GlassCard from '@/frontend/components/GlassCard';
+import TodoComposer from '@/frontend/components/TodoComposer';
+import TodoItem from '@/frontend/components/TodoItem';
 
 type Todo = {
     id: string;
@@ -11,26 +15,51 @@ type Todo = {
     due_date: string | null;
 };
 
+async function fetchTodos() {
+    const { data, error } = await supabase
+        .from('todos')
+        .select('id, title, is_done, due_date')
+        .order('created_at', { ascending: false });
+    if (error) {
+        return { error: error.message, todos: [] as Todo[] };
+    }
+    return { error: null, todos: (data ?? []) as Todo[] };
+}
+
 export default function TodosPage() {
     const [todos, setTodos] = useState<Todo[]>([]);
     const [title, setTitle] = useState('');
     const [dueDate, setDueDate] = useState('');
+    const [loading, setLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
+    const today = todayLocal();
 
     async function load() {
-        const { data, error } = await supabase
-            .from('todos')
-            .select('id, title, is_done, due_date')
-            .order('created_at', { ascending: false });
-        if (error) {
-            setError(error.message);
+        const result = await fetchTodos();
+        if (result.error) {
+            setError(result.error);
+            setLoading(false);
             return;
         }
-        setTodos((data ?? []) as Todo[]);
+        setTodos(result.todos);
+        setLoading(false);
     }
 
     useEffect(() => {
-        load();
+        let cancelled = false;
+        fetchTodos().then((result) => {
+            if (cancelled) return;
+            if (result.error) {
+                setError(result.error);
+                setLoading(false);
+                return;
+            }
+            setTodos(result.todos);
+            setLoading(false);
+        });
+        return () => {
+            cancelled = true;
+        };
     }, []);
 
     async function addTodo() {
@@ -78,82 +107,85 @@ export default function TodosPage() {
     const open = todos.filter((t) => !t.is_done);
     const done = todos.filter((t) => t.is_done);
 
-    function Row({ todo }: { todo: Todo }) {
-        return (
-            <div className="flex items-center gap-3 rounded-xl border p-3">
-                <input
-                    type="checkbox"
-                    checked={todo.is_done}
-                    onChange={() => toggleDone(todo)}
-                    className="h-5 w-5"
-                />
-                <div className="flex-1">
-                    <div className={todo.is_done ? 'text-gray-400 line-through' : ''}>
-                        {todo.title}
-                    </div>
-                    {todo.due_date && (
-                        <div className="text-xs text-gray-500">Due {todo.due_date}</div>
-                    )}
-                </div>
-                <button
-                    onClick={() => removeTodo(todo.id)}
-                    className="text-sm text-red-600"
-                >
-                    Delete
-                </button>
-            </div>
-        );
-    }
-
     return (
-        <main className="mx-auto max-w-md p-4">
-            <Link href="/today" className="text-sm text-blue-600">
-                ← Back to Today
-            </Link>
-            <h1 className="mb-4 mt-2 text-2xl font-bold">To-Do List</h1>
+        <div className="mx-auto max-w-2xl">
+            <PageHeader
+                title="To-Do List"
+                subtitle="One-off tasks, separate from your daily habits"
+            />
 
-            {error && <p className="mb-3 text-sm text-red-600">Error: {error}</p>}
+            {error && (
+                <GlassCard className="mb-4 p-4">
+                    <p className="text-sm" style={{ color: 'var(--text)' }}>
+                        Error: {error}
+                    </p>
+                </GlassCard>
+            )}
 
-            <div className="mb-6 space-y-2">
-                <input
-                    value={title}
-                    onChange={(e) => setTitle(e.target.value)}
-                    onKeyDown={(e) => e.key === 'Enter' && addTodo()}
-                    placeholder="Add a task..."
-                    className="w-full rounded-lg border px-3 py-2"
-                />
-                <div className="flex gap-2">
-                    <input
-                        type="date"
-                        value={dueDate}
-                        onChange={(e) => setDueDate(e.target.value)}
-                        className="flex-1 rounded-lg border px-3 py-2"
-                    />
-                    <button
-                        onClick={addTodo}
-                        className="rounded-lg bg-blue-600 px-4 py-2 text-white"
-                    >
-                        Add
-                    </button>
-                </div>
-            </div>
+            <TodoComposer
+                title={title}
+                dueDate={dueDate}
+                onTitleChange={setTitle}
+                onDueDateChange={setDueDate}
+                onAdd={addTodo}
+            />
 
-            <h2 className="mb-2 font-semibold">To do ({open.length})</h2>
-            <div className="mb-6 space-y-2">
-                {open.length === 0 && (
-                    <p className="text-sm text-gray-500">Nothing left. Nice work!</p>
-                )}
-                {open.map((t) => (
-                    <Row key={t.id} todo={t} />
-                ))}
-            </div>
+            {loading && !error ? (
+                <GlassCard className="p-4">
+                    <p className="text-sm" style={{ color: 'var(--muted)' }}>
+                        Loading your tasks...
+                    </p>
+                </GlassCard>
+            ) : (
+                <>
+                    <section className="mb-6">
+                        <h2
+                            className="mb-2.5 text-sm font-semibold"
+                            style={{ color: 'var(--text)' }}
+                        >
+                            To do ({open.length})
+                        </h2>
+                        <div className="space-y-2.5">
+                            {open.length === 0 && (
+                                <GlassCard className="p-4">
+                                    <p className="text-sm" style={{ color: 'var(--muted)' }}>
+                                        Nothing left. Nice work! 🌟
+                                    </p>
+                                </GlassCard>
+                            )}
+                            {open.map((t) => (
+                                <TodoItem
+                                    key={t.id}
+                                    todo={t}
+                                    today={today}
+                                    onToggle={() => toggleDone(t)}
+                                    onDelete={() => removeTodo(t.id)}
+                                />
+                            ))}
+                        </div>
+                    </section>
 
-            <h2 className="mb-2 font-semibold">Done ({done.length})</h2>
-            <div className="space-y-2">
-                {done.map((t) => (
-                    <Row key={t.id} todo={t} />
-                ))}
-            </div>
-        </main>
+                    <section>
+                        <h2
+                            className="mb-2.5 text-sm font-semibold"
+                            style={{ color: 'var(--text)' }}
+                        >
+                            Done ({done.length})
+                        </h2>
+                        <div className="space-y-2.5">
+                            {done.map((t) => (
+                                <TodoItem
+                                    key={t.id}
+                                    todo={t}
+                                    today={today}
+                                    onToggle={() => toggleDone(t)}
+                                    onDelete={() => removeTodo(t.id)}
+                                />
+                            ))}
+                        </div>
+                    </section>
+                </>
+            )}
+        </div>
     );
 }
